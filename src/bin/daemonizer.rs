@@ -108,8 +108,9 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const u8) -> c_int {
 }
 
 fn run_read_loop() -> c_int {
-    let lib_path = c"/usr/lib/oxide/system";
-    let lib_path_array = b"/usr/lib/oxide/system/";
+    ///usr/lib/oxide/system
+    let lib_path = c"/home/alin/test-init/unit/t3/system/";
+    let lib_path_array = b"/home/alin/test-init/unit/t3/system/";
     let dir_guard_opt = unit_read::open_dir(lib_path);
     if let None = dir_guard_opt {
         unsafe { libc::write(1, b"Could not open dir\n".as_ptr() as *mut c_void, 19); }
@@ -150,17 +151,12 @@ fn run_read_loop() -> c_int {
             break;
         }
 
-        let cstr = match CStr::from_bytes_until_nul(&entry.filename) {
+        let unit_name = match CStr::from_bytes_until_nul(&entry.filename) {
             Ok(s) => s,
             Err(_) => continue,
         };
 
-        let bytes = cstr.to_bytes();
-
-        // Guard: Filename must be strictly longer than the extension itself
-        //if bytes.len() <= ext.len() {
-          //  continue;
-        //}
+        let bytes = unit_name.to_bytes();
 
         let allowed_units = 
            bytes.ends_with(ext_service)
@@ -207,7 +203,7 @@ fn run_read_loop() -> c_int {
             else { continue; }
         };
         
-        match run_parse_unit(&mut unit, path, &mut pager, &mut multi_pager, &mut pager_set) {
+        match run_parse_unit(&mut unit, unit_name, path, &mut pager, &mut multi_pager, &mut pager_set) {
             Some(_) => { 
                 unit_slice[unit_length] = Some(unit); 
                 unit_length += 1; 
@@ -241,12 +237,10 @@ fn run_read_loop() -> c_int {
                 None => continue
             };
 
-            //let name = pager_set.find(&current_identity);
-
             match &mut zero_unit.kind {
                 UnitKind::Service(s) => {
-                    let path = pager.find(&s.exec_start_handle);
-                    _ = run::run_unit(zero_unit, &path);
+                    //let path = pager.find(&s.exec_start_handle);
+                    //_ = run::run_unit(zero_unit, &path);
                 }
                 UnitKind::Target(_t) => {
                     _ = run::run_target(zero_unit);
@@ -305,17 +299,6 @@ fn run_read_loop() -> c_int {
                 if depends_on(after_handles, &current_identity) {
                     if target_unit.unit_section.in_degree > 0 && target_unit.unit_section.in_degree != u16::MAX {
                         target_unit.unit_section.in_degree -= 1;
-                        /*unsafe {
-                            let id = match target_unit.id {
-                                Some(id) => id,
-                                None => continue
-                            };
-
-                            let name = pager_set.find(&id);
-
-                            libc::write(1, name.as_ptr() as *const c_void, name.count_bytes());
-                            libc::write(1, b" depends\n".as_ptr() as *const c_void, 9);
-                        }*/
                     }
                 }
             }
@@ -327,7 +310,6 @@ fn run_read_loop() -> c_int {
 
         // If we looped through everything and found no 0-degree units left, but count_to_run > 0, it's a deadlock!
         if !progressed {
-            unsafe { libc::write(1, b"Circular dependency detected!\n".as_ptr() as *const c_void, 30); }
             break;
         }
     }
@@ -336,14 +318,14 @@ fn run_read_loop() -> c_int {
     0
 }
 
-fn run_parse_unit(unit: &mut Unit, path: &CStr, pager: &mut SimplePager, multi_pager: &mut MultiPager, pager_set: &mut PagerSet) -> Option<isize> {
+fn run_parse_unit(unit: &mut Unit, unit_name: &CStr, path: &CStr, pager: &mut SimplePager, multi_pager: &mut MultiPager, pager_set: &mut PagerSet) -> Option<isize> {
     let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDONLY) };
     if fd < 0 {
         return None;
     }
 
     let mut buffer = [0u8;512];
-    unit_read::read_unit(path, fd, &mut buffer, unit, pager, multi_pager, pager_set)
+    unit_read::read_unit(unit_name, fd, &mut buffer, unit, pager, multi_pager, pager_set)
 }
 
 fn depends_on(after_handles: &[Handle], identity: &Handle) -> bool {

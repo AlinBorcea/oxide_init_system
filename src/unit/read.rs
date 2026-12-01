@@ -57,11 +57,11 @@ pub fn read_dir_entry(dir_guard: &mut DirGuard, entry: &mut DirEntry) -> c_int {
     0
 }
 
-pub fn read_unit<P: Pager>(filename: &CStr, fd: i32, read_buffer: &mut [u8], unit: &mut Unit, pager: &mut P, multi_pager: &mut MultiPager, pager_set: &mut PagerSet) -> Option<isize> {
+pub fn read_unit<P: Pager>(unit_name: &CStr, fd: i32, read_buffer: &mut [u8], unit: &mut Unit, pager: &mut P, multi_pager: &mut MultiPager, pager_set: &mut PagerSet) -> Option<isize> {
     let mut bytes_read: isize;
     let mut read_offset = 0;
 
-    match pager_set.append(filename) {
+    match pager_set.append(unit_name) {
         Some(handle) => unit.id = Some(handle),
         None => { return None },
     };
