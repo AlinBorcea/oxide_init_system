@@ -78,8 +78,21 @@ fn panic(info: &PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *const *const u8) -> c_int {
-    //let pager = SimplePager::new();
-    run_read_loop();
+    ///usr/lib/oxide/system
+    let lib_path = c"/home/alin/test-init/unit/t3/system/";
+    let lib_path_array = b"/home/alin/test-init/unit/t3/system/";
+    
+    let Some(unit_frame) = read_unit_files(lib_path, lib_path_array) else {
+        return 3;
+    };
+
+    let code = apply_units(&unit_frame); 
+    if code != 0 {
+        unsafe { libc::free(unit_frame.units as *mut c_void); }
+        return code;
+    }
+
+    unsafe { libc::free(unit_frame.units as *mut c_void); }
 
     unsafe {
     let pid = libc::fork();
@@ -103,18 +116,22 @@ pub extern "C" fn main(_argc: c_int, _argv: *const *const u8) -> c_int {
         libc::waitpid(pid, &mut status, 0);
     }
 }
-
     0
 }
 
-fn run_read_loop() -> c_int {
-    ///usr/lib/oxide/system
-    let lib_path = c"/home/alin/test-init/unit/t3/system/";
-    let lib_path_array = b"/home/alin/test-init/unit/t3/system/";
+pub struct UnitFrame {
+    pub pager: SimplePager,
+    pub multi_pager: MultiPager,
+    pub pager_set: PagerSet,
+    pub units: *mut Option<Unit>,
+    pub unit_length: usize,
+}
+
+fn read_unit_files(lib_path: &CStr, lib_path_array: &[u8]) -> Option<UnitFrame> {
     let dir_guard_opt = unit_read::open_dir(lib_path);
     if let None = dir_guard_opt {
         unsafe { libc::write(1, b"Could not open dir\n".as_ptr() as *mut c_void, 19); }
-        return 1;
+        return None;
     }
 
     let mut entry = DirEntry { filename: [0;256], written: 0};
@@ -211,8 +228,20 @@ fn run_read_loop() -> c_int {
             None => {}
         }
     }
+    
+    Some(UnitFrame {
+        pager: pager,
+        multi_pager: multi_pager,
+        pager_set: pager_set,
+        units: units,
+        unit_length: unit_length
+    })
+}
 
-    let mut count_to_run = unit_length;
+fn apply_units(unit_frame: &UnitFrame) -> c_int {
+    let unit_slice = unsafe { core::slice::from_raw_parts_mut(unit_frame.units, 500) };
+    let mut count_to_run = unit_frame.unit_length;
+
     loop {
         if count_to_run == 0 {
             break;
@@ -221,7 +250,7 @@ fn run_read_loop() -> c_int {
         let mut progressed = false;
 
         // 1. Find a unit with in_degree == 0 that hasn't been processed yet
-        for i in 0..unit_length {
+        for i in 0..unit_frame.unit_length {
             let zero_unit = match &mut unit_slice[i] {
                 Some(u) => u,
                 None => continue,
@@ -278,7 +307,7 @@ fn run_read_loop() -> c_int {
             unit_slice[i].as_mut().unwrap().unit_section.in_degree = u16::MAX;
 
             // 2. Scan all other units by index and decrement their in_degree if they depend on this one
-            for j in 0..unit_length {
+            for j in 0..unit_frame.unit_length {
                 if i == j {
                     continue;
                 }
@@ -293,7 +322,7 @@ fn run_read_loop() -> c_int {
                     None => continue,
                 };
 
-                let after_handles = multi_pager.find(&after_handle);
+                let after_handles = unit_frame.multi_pager.find(&after_handle);
 
                 // FIXED: Check if target depends on current_identity (the zero-degree unit)
                 if depends_on(after_handles, &current_identity) {
@@ -313,8 +342,6 @@ fn run_read_loop() -> c_int {
             break;
         }
     }
-
-    unsafe { libc::free(units as *mut c_void); }
     0
 }
 
