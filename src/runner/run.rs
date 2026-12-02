@@ -1,9 +1,10 @@
-use core::ffi::CStr;
+use core::ffi::{CStr, c_int};
 
 use libc;
 use libc::{c_void, c_char};
 
 use crate::data::unit_file::*;
+use crate::data::pager::pager::Pager;
 
 pub fn run_unit(unit: &Unit, path: &CStr) -> Result<i32, &'static str> {
     let arg0 = path.as_ptr() as *const c_char;
@@ -167,10 +168,33 @@ pub fn run_timer(unit: &Unit) -> Result<i32, &'static str> {
     Ok(0)
 }
 
-pub fn run_mount(unit: &Unit) -> Result<i32, &'static str> {
+pub fn run_mount<P: Pager>(unit: &Unit, pager: &P) -> Result<i32, &'static str> {
     let UnitKind::Mount(m) = &unit.kind else {
         return Err("Not a mount");
     };
+
+    let src = pager.find(&m.what_handle).as_ptr();
+
+    let target = pager.find(&m.where_handle).as_ptr();
+
+    let fstype = match m.fstype_handle {
+        Some(h) => pager.find(&h).as_ptr(),
+        None => core::ptr::null(),
+    };
+
+    let flags = m.mount_flags;
+
+    let data = match m.options_handle {
+        Some(h) => pager.find(&h).as_ptr(),
+        None => core::ptr::null(),
+    };
+
+    let code = 
+    unsafe { libc::mount(src, target, fstype, flags as libc::c_ulong, data as *const c_void) };
+
+    if code != 0 {
+        return Err("Error mounting");
+    }
 
     Ok(0)
 }
@@ -183,10 +207,21 @@ pub fn run_automount(unit: &Unit) -> Result<i32, &'static str> {
     Ok(0)
 }
 
-pub fn run_swap(unit: &Unit) -> Result<i32, &'static str> {
+pub fn run_swap<P: Pager>(unit: &Unit, pager: &P) -> Result<i32, &'static str> {
     let UnitKind::Swap(s) = &unit.kind else {
         return Err("Not a swap");
     };
+
+    let path = pager.find(&s.what_handle).as_ptr();
+
+    let swap_flags = s.flags;
+
+    let code = 
+    unsafe { libc::swapon(path, swap_flags as c_int) };
+
+    if code != 0 {
+        return Err("Swap failed");
+    }
 
     Ok(0)
 }
@@ -199,18 +234,40 @@ pub fn run_path(unit: &Unit) -> Result<i32, &'static str> {
     Ok(0)
 }
 
-pub fn run_device(unit: &Unit) -> Result<i32, &'static str> {
+pub fn run_device<P: Pager>(unit: &Unit, pager: &P) -> Result<i32, &'static str> {
     let UnitKind::Device(d) = &unit.kind else {
         return Err("Not a device");
     };
 
-    Ok(0)
+    let path = match d.sysfs_path_handle {
+        Some(ph) => pager.find(&ph).as_ptr(),
+        None => return Err("Device impossible to find"),
+    };
+
+    let exists = unsafe { libc::access(path, libc::F_OK) == 0 };
+
+    if exists {
+        Ok(0)
+    } else {
+        Err("Device path not present")
+    }
 }
 
-pub fn run_slice(unit: &Unit) -> Result<i32, &'static str> {
+pub fn run_slice<P: Pager>(unit: &Unit, pager: &P) -> Result<i32, &'static str> {
     let UnitKind::Slice(s) = &unit.kind else {
         return Err("Not a slice");
     };
+
+    let path = match s.parent_slice_handle {
+        Some(ph) => pager.find(&ph).as_ptr(),
+        None => return Err("No Slice handle"),
+    };
+
+    let mode: libc::mode_t = 0o755;
+    let code = unsafe { libc::mkdir(path, mode) };
+    if code == 0 {
+        return Ok(0)
+    }
 
     Ok(0)
 }

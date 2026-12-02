@@ -281,22 +281,22 @@ fn apply_units(unit_frame: &UnitFrame) -> c_int {
                     _ = run::run_timer(zero_unit);
                 }
                 UnitKind::Mount(_m) => {
-                    _ = run::run_mount(zero_unit);
+                    _ = run::run_mount(zero_unit, &unit_frame.pager);
                 }
                 UnitKind::Automount(_a) => {
                     _ = run::run_automount(zero_unit);
                 }
                 UnitKind::Swap(_s) => {
-                    _ = run::run_swap(zero_unit);
+                    _ = run::run_swap(zero_unit, &unit_frame.pager);
                 }
                 UnitKind::Path(_p) => {
                     _ = run::run_path(zero_unit);
                 }
                 UnitKind::Device(_d) => {
-                    _ = run::run_device(zero_unit);
+                    _ = run::run_device(zero_unit, &unit_frame.pager);
                 }
                 UnitKind::Slice(_s) => {
-                    _ = run::run_slice(zero_unit);
+                    _ = run::run_slice(zero_unit, &unit_frame.pager);
                 }
                 UnitKind::Scope(_s) => {
                     _ = run::run_scope(zero_unit);
