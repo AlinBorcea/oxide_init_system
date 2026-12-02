@@ -57,43 +57,29 @@ pub fn read_dir_entry(dir_guard: &mut DirGuard, entry: &mut DirEntry) -> c_int {
     0
 }
 
-pub fn read_unit<P: Pager>(unit_name: &CStr, fd: i32, read_buffer: &mut [u8], unit: &mut Unit, pager: &mut P, multi_pager: &mut MultiPager, pager_set: &mut PagerSet) -> Option<isize> {
-    let mut bytes_read: isize;
-    let mut read_offset = 0;
+pub struct ReadUnitFrame<'a> {
+    pub read_buffer: &'a mut [u8],
+    pub unit: &'a mut Unit,
+    pub bytes_read: isize,
+    pub read_offset: usize,
+}
 
-    match pager_set.append(unit_name) {
-        Some(handle) => unit.id = Some(handle),
-        None => { return None },
-    };
+pub fn read_unit<P: Pager>(read_unit_frame: &mut ReadUnitFrame, pager: &mut P, multi_pager: &mut MultiPager, pager_set: &mut PagerSet) {
+    let total_valid = read_unit_frame.bytes_read as usize + read_unit_frame.read_offset;
+    let mut ida = 0;
+    
+    while let Some(idb) = find_next_symbol(read_unit_frame.read_buffer,ida, total_valid, b'\n') {
+        let line = &read_unit_frame.read_buffer[ida..idb];
 
-    loop {
-        unsafe { 
-            bytes_read = libc::read(fd, 
-            read_buffer.as_mut_ptr().add(read_offset) as *mut c_void, 
-            (read_buffer.len() - read_offset) as size_t);
+        if !line.is_empty() && line[0] != b'#' && line[0] != b';' {
+            parse_and_apply_service_line(line, read_unit_frame.unit, pager, multi_pager, pager_set);
         }
 
-        if bytes_read <= 0 {
-            break;
-        }
-
-        let total_valid = bytes_read as usize + read_offset;
-
-        let mut ida = 0;
-        while let Some(idb) = find_next_symbol(read_buffer,ida, total_valid, b'\n') {
-            let line = &read_buffer[ida..idb];
-
-            if !line.is_empty() && line[0] != b'#' && line[0] != b';' {
-                parse_and_apply_service_line(line, unit, pager, multi_pager, pager_set);
-            }
-
-            ida = idb + 1;
-        }
-
-        read_buffer.copy_within(ida..total_valid, 0);
-        read_offset = total_valid - ida;
+        ida = idb + 1;
     }
-    Some(0)
+
+    read_unit_frame.read_buffer.copy_within(ida..total_valid, 0);
+    read_unit_frame.read_offset = total_valid - ida;
 }
 
 fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut Unit, pager: &mut P, multi_pager: &mut S, pager_set: &mut PagerSet) {

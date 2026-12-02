@@ -5,6 +5,7 @@
 mod data;
 use data::unit_file::*;
 use data::pager::*;
+
 use pager::*;
 use simple_pager::SimplePager;
 use multi_pager::MultiPager;
@@ -75,13 +76,13 @@ fn panic(info: &PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *const *const u8) -> c_int {
-    ///usr/lib/oxide/system
+    // /usr/lib/oxide/system
     let lib_path = c"/home/alin/test-init/unit/t3/system/";
     let lib_path_array = b"/home/alin/test-init/unit/t3/system/";
     
     let Some(unit_frame) = read_unit_files(lib_path, lib_path_array) else {
         return 3;
-    };
+    }; 
 
     let code = apply_units(&unit_frame); 
     if code != 0 {
@@ -264,7 +265,7 @@ fn apply_units(unit_frame: &UnitFrame) -> c_int {
             };
 
             match &mut zero_unit.kind {
-                UnitKind::Service(s) => {
+                UnitKind::Service(_s) => {
                     //let path = pager.find(&s.exec_start_handle);
                     //_ = run::run_unit(zero_unit, &path);
                 }
@@ -348,8 +349,38 @@ fn run_parse_unit(unit: &mut Unit, unit_name: &CStr, path: &CStr, pager: &mut Si
         return None;
     }
 
+    match pager_set.append(unit_name) {
+        Some(handle) => unit.id = Some(handle),
+        None => { 
+            unsafe { libc::close(fd); }
+            return None 
+        },
+    };
+
     let mut buffer = [0u8;512];
-    unit_read::read_unit(unit_name, fd, &mut buffer, unit, pager, multi_pager, pager_set)
+    let mut read_unit_frame = unit::read::ReadUnitFrame {
+        read_buffer: &mut buffer,
+        unit: unit,
+        bytes_read: 0,
+        read_offset: 0,
+    };
+
+    loop {
+        unsafe { 
+            read_unit_frame.bytes_read = libc::read(fd, 
+            read_unit_frame.read_buffer.as_mut_ptr().add(read_unit_frame.read_offset) as *mut c_void, 
+            (read_unit_frame.read_buffer.len() - read_unit_frame.read_offset) as libc::size_t);
+        }
+
+        if read_unit_frame.bytes_read <= 0 {
+            break;
+        }
+
+        unit_read::read_unit(&mut read_unit_frame, pager, multi_pager, pager_set);
+    }
+
+    unsafe { libc::close(fd); }
+    Some(0)
 }
 
 fn depends_on(after_handles: &[Handle], identity: &Handle) -> bool {
