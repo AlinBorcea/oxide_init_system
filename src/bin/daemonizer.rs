@@ -10,14 +10,11 @@ use simple_pager::SimplePager;
 use multi_pager::MultiPager;
 use pager_set::PagerSet;
 
-#[path ="../unit/read.rs"]
-mod read;
-use read as unit_read;
-use read::DirEntry;
-
-#[path = "../runner/mod.rs"]
-mod runner;
-use runner::run;
+#[path ="../unit/mod.rs"]
+mod unit;
+use unit::read as unit_read;
+use unit::read::DirEntry;
+use unit::run;
 
 use core::panic::PanicInfo;
 use core::fmt::Write;
