@@ -205,7 +205,7 @@ pub struct Page {
 #[derive(Clone, Copy)]
 pub struct PositionOnPage {
     index: u16,
-    length: u16,
+    _length: u16,
 }
 
 pub fn page_new(size: u16) -> Option<Page> {
@@ -243,7 +243,7 @@ pub fn page_add(page: &mut Page, str: &CStr) -> Option<PositionOnPage> {
     page.length += bytes_len;
     Some(PositionOnPage { 
         index: start_index, 
-        length: bytes_len 
+        _length: bytes_len 
     })
 }
 

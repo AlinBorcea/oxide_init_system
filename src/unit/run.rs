@@ -6,7 +6,7 @@ use libc::{c_void, c_char};
 use crate::data::unit_file::*;
 use crate::data::pager::pager::Pager;
 
-pub fn run_unit(unit: &Unit, path: &CStr) -> Result<i32, &'static str> {
+pub fn _run_unit(unit: &Unit, path: &CStr) -> Result<i32, &'static str> {
     let arg0 = path.as_ptr() as *const c_char;
     let argv: [*const c_char; 2] = [arg0, core::ptr::null()];
     let envp: [*const c_char; 1] = [core::ptr::null()];
@@ -145,7 +145,7 @@ pub fn run_unit(unit: &Unit, path: &CStr) -> Result<i32, &'static str> {
 }
 
 pub fn run_target(unit: &Unit) -> Result<i32, &'static str> {
-    let UnitKind::Target(t) = &unit.kind else {
+    let UnitKind::Target(_t) = &unit.kind else {
         return Err("Not a target");
     };
 
@@ -153,7 +153,7 @@ pub fn run_target(unit: &Unit) -> Result<i32, &'static str> {
 }
 
 pub fn run_socket(unit: &Unit) -> Result<i32, &'static str> {
-    let UnitKind::Socket(s) = &unit.kind else {
+    let UnitKind::Socket(_s) = &unit.kind else {
         return Err("Not a socket");
     };
 
@@ -161,7 +161,7 @@ pub fn run_socket(unit: &Unit) -> Result<i32, &'static str> {
 }
 
 pub fn run_timer(unit: &Unit) -> Result<i32, &'static str> {
-    let UnitKind::Timer(t) = &unit.kind else {
+    let UnitKind::Timer(_t) = &unit.kind else {
         return Err("Not a timer");
     };
 
@@ -200,7 +200,7 @@ pub fn run_mount<P: Pager>(unit: &Unit, pager: &P) -> Result<i32, &'static str> 
 }
 
 pub fn run_automount(unit: &Unit) -> Result<i32, &'static str> {
-    let UnitKind::Automount(a) = &unit.kind else {
+    let UnitKind::Automount(_a) = &unit.kind else {
         return Err("Not an automount");
     };
 
@@ -227,7 +227,7 @@ pub fn run_swap<P: Pager>(unit: &Unit, pager: &P) -> Result<i32, &'static str> {
 }
 
 pub fn run_path(unit: &Unit) -> Result<i32, &'static str> {
-    let UnitKind::Path(p) = &unit.kind else {
+    let UnitKind::Path(_p) = &unit.kind else {
         return Err("Not a path");
     };
 
@@ -273,7 +273,7 @@ pub fn run_slice<P: Pager>(unit: &Unit, pager: &P) -> Result<i32, &'static str> 
 }
 
 pub fn run_scope(unit: &Unit) -> Result<i32, &'static str> {
-    let UnitKind::Scope(s) = &unit.kind else {
+    let UnitKind::Scope(_s) = &unit.kind else {
         return Err("Not a scope");
     };
 

@@ -12,7 +12,7 @@ pub struct MultiPager {
     position_length: usize,
     position_capacity: usize,
     position_resize_by: u8,
-    maximum_str_size: u16,
+    _maximum_str_size: u16,
 }
 
 #[derive(Clone, Copy)]
@@ -55,7 +55,7 @@ impl MultiPager {
             position_length: 0,
             position_capacity: position_capacity,
             position_resize_by: position_resize_by,
-            maximum_str_size: maximum_str_size,
+            _maximum_str_size: maximum_str_size,
         })
     }
 
@@ -208,7 +208,7 @@ pub fn page_add(page: &mut Page, str: &[Handle]) -> Option<PositionOnPage> {
         return None;
     }
 
-    let size = core::mem::size_of::<Handle>();
+    let _size = core::mem::size_of::<Handle>();
     let start_index = page.length;
     
     unsafe {

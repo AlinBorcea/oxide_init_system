@@ -1,11 +1,11 @@
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 
 use crate::data::unit_file::*;
 use crate::multi_pager::MultiPager;
 use crate::pager_set::PagerSet;
 use crate::pager::{Pager, SlicePager, Handle};
 
-use libc::{size_t, dirent};
+use libc::dirent;
 
 pub struct DirEntry {
     pub filename: [u8;256],
