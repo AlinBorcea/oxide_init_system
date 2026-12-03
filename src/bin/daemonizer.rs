@@ -18,7 +18,9 @@ use unit::read::DirEntry;
 use unit::parse;
 use unit::run;
 
+#[cfg(not(test))]
 use core::panic::PanicInfo;
+#[cfg(not(test))]
 use core::fmt::Write;
 use core::ffi::CStr;
 
@@ -32,8 +34,10 @@ unsafe extern "C" {}
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
 
+#[cfg(not(test))]
 struct StderrWriter;
 
+#[cfg(not(test))]
 impl core::fmt::Write for StderrWriter {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         unsafe {
@@ -43,6 +47,7 @@ impl core::fmt::Write for StderrWriter {
     }
 } 
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
     let mut writer = StderrWriter;
