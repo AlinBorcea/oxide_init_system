@@ -358,8 +358,10 @@ fn run_parse_unit(unit: &mut Unit, unit_name: &CStr, path: &CStr, pager: &mut Si
     };
 
     let mut buffer = [0u8;512];
+    let mut value_buffer = [0u8;256];
     let mut read_unit_frame = unit::read::ReadUnitFrame {
         read_buffer: &mut buffer,
+        value_buffer: &mut value_buffer,
         unit: unit,
         bytes_read: 0,
         read_offset: 0,

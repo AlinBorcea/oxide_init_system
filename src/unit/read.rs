@@ -59,6 +59,7 @@ pub fn read_dir_entry(dir_guard: &mut DirGuard, entry: &mut DirEntry) -> c_int {
 
 pub struct ReadUnitFrame<'a> {
     pub read_buffer: &'a mut [u8],
+    pub value_buffer: &'a mut [u8],
     pub unit: &'a mut Unit,
     pub bytes_read: isize,
     pub read_offset: usize,
@@ -72,7 +73,7 @@ pub fn read_unit<P: Pager>(read_unit_frame: &mut ReadUnitFrame, pager: &mut P, m
         let line = &read_unit_frame.read_buffer[ida..idb];
 
         if !line.is_empty() && line[0] != b'#' && line[0] != b';' {
-            parse_and_apply_service_line(line, read_unit_frame.unit, pager, multi_pager, pager_set);
+            parse_and_apply_service_line(line, read_unit_frame.value_buffer, read_unit_frame.unit, pager, multi_pager, pager_set);
         }
 
         ida = idb + 1;
@@ -82,7 +83,7 @@ pub fn read_unit<P: Pager>(read_unit_frame: &mut ReadUnitFrame, pager: &mut P, m
     read_unit_frame.read_offset = total_valid - ida;
 }
 
-fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut Unit, pager: &mut P, multi_pager: &mut S, pager_set: &mut PagerSet) {
+fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], buffer: &mut [u8], unit: &mut Unit, pager: &mut P, multi_pager: &mut S, pager_set: &mut PagerSet) {
     let eq_idx_opt = find_next_symbol(line, 0, line.len(), b'=');
     if let None = eq_idx_opt {
         return;
@@ -97,7 +98,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
         return;
     }
 
-    let mut buffer = [0u8;256];
+    buffer.fill(0);
     buffer[..value.len()].copy_from_slice(value); 
 
     let Ok(value_cstr) = core::ffi::CStr::from_bytes_with_nul(
