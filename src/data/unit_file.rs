@@ -1,19 +1,48 @@
 use crate::pager::Handle;
 
+///Flags
+///Service
 pub const FLAG_REMAIN_AFTER_EXIT: u8 = 1 << 0; // RemainAfterExit=
 pub const FLAG_PRIVATE_TMP: u8      = 1 << 1; // PrivateTmp=
-pub const FLAG_NO_NEW_PRIVILEGES: u8 = 1 << 2; // NoNewPrivileges=
+pub const _FLAG_NO_NEW_PRIVILEGES: u8 = 1 << 2; // NoNewPrivileges=
+
+///Socket
+pub const FLAG_SOCKET_ACCEPT: u8 = 1 << 3; // Accept=
+
+///Timer
+pub const FLAG_TIMER_PERSISTENT: u8 = 1 << 0;  // Persistent=
+pub const FLAG_TIMER_WAKE_SYSTEM: u8 = 1 << 1; // WakeSystem=
+
+///Mount
+pub const FLAG_MOUNT_LAZY_UNMOUNT: u8 = 1 << 0; // LazyUnmount=
+pub const FLAG_MOUNT_FORCE_UNMOUNT: u8 = 1 << 1; // ForceUnmount=
+
+///Automount
+pub const FLAG_AUTOMOUNT_DIRECT: u8 = 1 << 0; // Direct mount behavior
+
+///Swap
+pub const FLAG_SWAP_DISCARD: u8 = 1 << 0; // Discard= (e.g., pages, blocks, all)
+
+///Path
+pub const FLAG_PATH_MAKE_DIRECTORY: u8 = 1 << 0; // MakeDirectory=
+
+///Device
+pub const FLAG_DEVICE_PRESENT: u8 = 1 << 0; // Present=
+
+///Slice
+pub const FLAG_SLICE_CLAMP_WEIGHTS: u8 = 1 << 0; // ClampWeights= (optional)
+
+///Scope
+pub const FLAG_SCOPE_KILL_ON_STOP: u8 = 1 << 0; // KillOnStop= (optional)
 
 pub struct Unit {
     pub id: Option<Handle>,
     pub unit_section: UnitSection,
-    pub install_section: Option<InstallSection>,
+    pub install_section: InstallSection,
     pub kind: UnitKind,
-    //pub service: ServiceSection,
 }
 
 pub struct UnitSection {
-    //pub description_handle: Handle,
     pub after_handle: Option<Handle>,
     pub requires_handle: Option<Handle>,
     pub before_handle: Option<Handle>,
@@ -22,7 +51,7 @@ pub struct UnitSection {
 }
 
 pub struct InstallSection {
-    pub wanted_by_handle: Handle,
+    pub wanted_by_handle: Option<Handle>,
 }
 
 pub enum UnitKind {
@@ -119,11 +148,12 @@ pub struct SliceSection {
 pub struct ScopeSection {
     pub slice_handle: Option<Handle>,
     pub pids_handle: Option<Handle>,
+    pub pids_max: u32,
     pub flags: u8,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SocketKind {
+pub enum _SocketKind {
     Stream = 0,
     Datagram = 1,
     Fifo = 2,
@@ -156,7 +186,7 @@ fn default_unit_section() -> UnitSection {
 pub fn default_service_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Service(ServiceSection {
             exec_start_handle: Handle::new(0),
@@ -174,7 +204,7 @@ pub fn default_service_unit() -> Unit {
 pub fn default_target_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Target(TargetSection {}),
     }
@@ -183,7 +213,7 @@ pub fn default_target_unit() -> Unit {
 pub fn default_socket_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Socket(SocketSection {
             listen_stream_handle: None,
@@ -200,7 +230,7 @@ pub fn default_socket_unit() -> Unit {
 pub fn default_timer_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Timer(TimerSection {
             on_boot_sec: 0,
@@ -215,7 +245,7 @@ pub fn default_timer_unit() -> Unit {
 pub fn default_mount_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Mount(MountSection {
             what_handle: Handle::new(0),
@@ -231,7 +261,7 @@ pub fn default_mount_unit() -> Unit {
 pub fn default_automount_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Automount(AutomountSection {
             where_handle: Handle::new(0),
@@ -245,7 +275,7 @@ pub fn default_automount_unit() -> Unit {
 pub fn default_swap_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Swap(SwapSection {
             what_handle: Handle::new(0),
@@ -258,7 +288,7 @@ pub fn default_swap_unit() -> Unit {
 pub fn default_path_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Path(PathSection {
             path_exists_handle: None,
@@ -273,7 +303,7 @@ pub fn default_path_unit() -> Unit {
 pub fn default_device_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Device(DeviceSection {
             sysfs_path_handle: None,
@@ -286,7 +316,7 @@ pub fn default_device_unit() -> Unit {
 pub fn default_slice_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Slice(SliceSection {
             parent_slice_handle: None,
@@ -301,11 +331,12 @@ pub fn default_slice_unit() -> Unit {
 pub fn default_scope_unit() -> Unit {
     Unit {
         id: None,
-        install_section: None,
+        install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Scope(ScopeSection {
             slice_handle: None,
             pids_handle: None,
+            pids_max: 0,
             flags: 0,
         }),
     }
