@@ -105,7 +105,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
                 _ => {}
             }
         }
-        
+
         (b"Restart", UnitKind::Service(s)) => {
             match value {
                 b"no" => s.restart_policy = RestartPolicy::No,
@@ -161,7 +161,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
                     }
                 }
             }
-        }
+        } 
 
         (b"ExecStart", UnitKind::Service(s)) => {
             if let Ok(cstr) = CStr::from_bytes_with_nul(&buffer[..=value.len()]) {
@@ -193,7 +193,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
             apply_flag(&mut s.flags, FLAG_PRIVATE_TMP, value);
         }
 
-        (b"After" | b"Before" | b"Wants" | b"Requires", _) => {
+        (b"After" | b"Before" | b"Wants" | b"Requires" | b"WantedBy", _) => {
         let mut handles = [Handle::new(0); 32]; // Max 32 items per line buffer
         let mut count = 0;
             
@@ -238,12 +238,342 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
                         b"Before" => unit.unit_section.before_handle = Some(multi_handle),
                         b"Wants" => unit.unit_section.wants_handle = Some(multi_handle),
                         b"Requires" => unit.unit_section.requires_handle = Some(multi_handle),
+                        b"WantedBy" => unit.install_section.wanted_by_handle = Some(multi_handle),
                         _ => {}
                     }
                 }
             }
         }
-         _ => {}
+
+        // <--- Socket branches --->
+         
+        (b"ListenStream" | b"ListenDatagram" | b"ListenFIFO" | b"Socket" | b"Unit", 
+        UnitKind::Socket(sk)) => {
+            if value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+
+                    let handle = match key {
+                        b"ListenStream" | b"ListenDatagram" | b"ListenFIFO" => pager.append(cstr),
+                        b"Socket" | b"Unit" => pager_set.append(cstr),
+                        _ => { return; },
+                    };
+
+                    match key {
+                        b"ListenStream" => sk.listen_stream_handle = handle,
+                        b"ListenDatagram" => sk.listen_datagram_handle = handle,
+                        b"ListenFIFO" => sk.listen_fifo_handle = handle,
+                        b"Socket" | b"Unit" => sk.unit_handle = handle,
+                        _ => {},
+                    }
+                }
+            }
+        }
+
+        (b"Backlog", UnitKind::Socket(sk)) => {
+            if let Some(n) = parse_u32_ascii(value) {
+                sk.backlog = u16::try_from(n).unwrap_or(u16::MAX);
+            }
+        }
+
+        (b"SocketMode", UnitKind::Socket(sk)) => {
+            // Parse octal mode (e.g., 0660 or 660) into u16
+            let mut mode: u16 = 0;
+            let mut any_digit = false;
+            for &b in value {
+                if (b'0'..=b'7').contains(&b) {
+                    mode = mode.saturating_mul(8).saturating_add((b - b'0') as u16);
+                    any_digit = true;
+                } else {
+                    any_digit = false;
+                    break;
+                }
+            }
+
+            if any_digit {
+                sk.socket_mode = mode;
+            }
+        }
+
+        (b"Accept", UnitKind::Socket(sk)) => {
+            apply_flag(&mut sk.flags, FLAG_SOCKET_ACCEPT, value);
+        }
+
+        // <--- Timer branches --->
+
+        (b"OnBootSec" | b"OnActiveSec" | b"OnUnitActiveSec", UnitKind::Timer(tm)) => {
+            if let Some(secs) = parse_u32_ascii(value) {
+                match key {
+                    b"OnBootSec" => tm.on_boot_sec = secs,
+                    b"OnActiveSec" => tm.on_active_sec = secs,
+                    b"OnUnitActiveSec" => tm.on_unit_active_sec = secs,
+                _ => {}
+                }
+            }
+        }
+
+        (b"Unit", UnitKind::Timer(tm)) => {
+            if !value.is_empty() && value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    if let Some(handle) = pager_set.append(cstr) {
+                        tm.unit_handle = Some(handle);
+                    }
+                }
+            }
+        }
+
+        (b"Persistent", UnitKind::Timer(tm)) => {
+            apply_flag(&mut tm.flags, FLAG_TIMER_PERSISTENT, value);
+        }
+
+        (b"WakeSystem", UnitKind::Timer(tm)) => {
+            apply_flag(&mut tm.flags, FLAG_TIMER_WAKE_SYSTEM, value);
+        }
+
+        // <--- Mount branches --->
+        (b"What" | b"Where" | b"Type" | b"Options", UnitKind::Mount(m)) => {
+            if !value.is_empty() && value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    let handle = pager.append(cstr);
+                    match (key, handle) {
+                        (b"What", Some(h)) => m.what_handle = h,
+                        (b"Where", Some(h)) => m.where_handle = h,
+                        (b"Type", h) => m.fstype_handle = h,
+                        (b"Options", h) => m.options_handle = h,
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        (b"MountFlags", UnitKind::Mount(m)) => {
+            if let Some(flags_val) = parse_u32_ascii(value) {
+                m.mount_flags = flags_val;
+            }
+        }
+
+        (b"LazyUnmount", UnitKind::Mount(m)) => {
+            apply_flag(&mut m.flags, FLAG_MOUNT_LAZY_UNMOUNT, value);
+        }
+
+        (b"ForceUnmount", UnitKind::Mount(m)) => {
+            apply_flag(&mut m.flags, FLAG_MOUNT_FORCE_UNMOUNT, value);
+        }
+
+        // <--- Automount --->
+
+        (b"Where" | b"Unit", UnitKind::Automount(a)) => {
+            if !value.is_empty() && value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    let handle = match key {
+                        b"Where" => pager.append(cstr),
+                        b"Unit" => pager_set.append(cstr),
+                        _ => None,
+                    };
+                    match (key, handle) {
+                        (b"Where", Some(h)) => a.where_handle = h,
+                        (b"Unit", h) => a.unit_handle = h,
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        (b"TimeoutIdleSec", UnitKind::Automount(a)) => {
+            if let Some(secs) = parse_u32_ascii(value) {
+                a.timeout_idle_sec = secs;
+            }
+        }
+
+        (b"Direct", UnitKind::Automount(a)) => {
+            apply_flag(&mut a.flags, FLAG_AUTOMOUNT_DIRECT, value);
+        }
+
+            // <--- Swap branches --->
+
+        (b"What", UnitKind::Swap(sw)) => {
+            if !value.is_empty() && value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    if let Some(h) = pager.append(cstr) {
+                        sw.what_handle = h;
+                    }
+                }
+            }
+        }
+
+        (b"Priority", UnitKind::Swap(sw)) => {
+            let (is_neg, digits) = if let Some(rest) = value.strip_prefix(b"-") {
+                (true, rest)
+            } else if let Some(rest) = value.strip_prefix(b"+") {
+                (false, rest)
+            } else {
+                (false, value)
+            };
+
+            if let Some(mag) = parse_u32_ascii(digits) {
+                sw.priority = if is_neg {
+                    -(mag.min(i32::MAX as u32) as i32)
+                } else {
+                    mag.min(i32::MAX as u32) as i32
+                };
+            }
+        }
+
+        (b"Discard", UnitKind::Swap(sw)) => {
+            apply_flag(&mut sw.flags, FLAG_SWAP_DISCARD, value);
+        }
+
+        // <--- Path branches --->
+
+        (b"PathExists" | b"PathChanged" | b"PathModified" | b"Unit", UnitKind::Path(p)) => {
+            if !value.is_empty() && value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    let handle = match key {
+                        b"PathExists" | b"PathChanged" | b"PathModified" => pager.append(cstr),
+                        b"Unit" => pager_set.append(cstr),
+                        _ => None,
+                    };
+                    match (key, handle) {
+                        (b"PathExists", h) => p.path_exists_handle = h,
+                        (b"PathChanged", h) => p.path_changed_handle = h,
+                        (b"PathModified", h) => p.path_modified_handle = h,
+                        (b"Unit", h) => p.unit_handle = h,
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        (b"MakeDirectory", UnitKind::Path(p)) => {
+            apply_flag(&mut p.flags, FLAG_PATH_MAKE_DIRECTORY, value);
+        }
+
+        // <--- Device branches --->
+
+        (b"SysfsPath" | b"UdevTag", UnitKind::Device(d)) => {
+            if !value.is_empty() && value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    let handle = pager.append(cstr);
+                    match (key, handle) {
+                        (b"SysfsPath", h) => d.sysfs_path_handle = h,
+                        (b"UdevTag", h) => d.udev_tag_handle = h,
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        (b"Present", UnitKind::Device(d)) => {
+            apply_flag(&mut d.flags, FLAG_DEVICE_PRESENT, value);
+        }
+
+        // <--- Slice branches --->
+
+        (b"Slice" | b"ParentSlice", UnitKind::Slice(sl)) => {
+            if !value.is_empty() && value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    sl.parent_slice_handle = pager_set.append(cstr);
+                }
+            }
+        }
+
+        (b"CPUWeight" | b"IOWeight", UnitKind::Slice(sl)) => {
+            if let Some(w) = parse_u32_ascii(value) {
+                let clamped = u16::try_from(w).unwrap_or(u16::MAX);
+                match key {
+                    b"CPUWeight" => sl.cpu_weight = clamped,
+                    b"IOWeight" => sl.io_weight = clamped,
+                    _ => {}
+                }
+            }
+        }
+
+        (b"MemoryMax", UnitKind::Slice(sl)) => {
+            // Parse decimal bytes or K/M/G/T suffix into u64
+            let mut mult: u64 = 1;
+            let digits = if let Some(&last) = value.last() {
+                match last {
+                    b'K' | b'k' => {
+                        mult = 1024;
+                        &value[..value.len() - 1]
+                    }
+                    b'M' | b'm' => {
+                        mult = 1024 * 1024;
+                        &value[..value.len() - 1]
+                    }
+                    b'G' | b'g' => {
+                        mult = 1024 * 1024 * 1024;
+                        &value[..value.len() - 1]
+                    }
+                    b'T' | b't' => {
+                        mult = 1024 * 1024 * 1024 * 1024;
+                        &value[..value.len() - 1]
+                    }
+                    _ => value,
+                }
+            } else {
+                value
+            };
+
+            let mut acc: u64 = 0;
+            let mut any_digit = false;
+            for &b in digits {
+                if b.is_ascii_digit() {
+                    acc = acc.saturating_mul(10).saturating_add((b - b'0') as u64);
+                    any_digit = true;
+                } else {
+                    any_digit = false;
+                    break;
+                }
+            }
+
+            if any_digit {
+                sl.memory_max_bytes = acc.saturating_mul(mult);
+            }
+        }
+
+        (b"ClampWeights", UnitKind::Slice(sl)) => {
+            apply_flag(&mut sl.flags, FLAG_SLICE_CLAMP_WEIGHTS, value);
+        }
+
+        // <--- Scope branches --->
+
+        (b"Slice" | b"ParentSlice", UnitKind::Scope(sc)) => {
+            if !value.is_empty() && value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    sc.slice_handle = pager_set.append(cstr);
+                }
+            }
+        }
+
+        (b"PIDsMax" | b"TasksMax", UnitKind::Scope(sc)) => {
+            if let Some(max_val) = parse_u32_ascii(value) {
+                sc.pids_max = max_val;
+            }
+        }
+
+        (b"KillOnStop", UnitKind::Scope(sc)) => {
+            apply_flag(&mut sc.flags, FLAG_SCOPE_KILL_ON_STOP, value);
+        }
+
+         _ => {} // End of main match
     }
 }
 
