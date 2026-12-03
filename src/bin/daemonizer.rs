@@ -15,6 +15,7 @@ use pager_set::PagerSet;
 mod unit;
 use unit::read as unit_read;
 use unit::read::DirEntry;
+use unit::parse;
 use unit::run;
 
 use core::panic::PanicInfo;
@@ -359,7 +360,7 @@ fn run_parse_unit(unit: &mut Unit, unit_name: &CStr, path: &CStr, pager: &mut Si
 
     let mut buffer = [0u8;512];
     let mut value_buffer = [0u8;256];
-    let mut read_unit_frame = unit::read::ReadUnitFrame {
+    let mut read_unit_frame = parse::ParseUnitFrame {
         read_buffer: &mut buffer,
         value_buffer: &mut value_buffer,
         unit: unit,
@@ -378,7 +379,7 @@ fn run_parse_unit(unit: &mut Unit, unit_name: &CStr, path: &CStr, pager: &mut Si
             break;
         }
 
-        unit_read::read_unit(&mut read_unit_frame, pager, multi_pager, pager_set);
+        parse::parse_unit(&mut read_unit_frame, pager, multi_pager, pager_set);
     }
 
     unsafe { libc::close(fd); }
