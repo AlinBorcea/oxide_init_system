@@ -83,26 +83,23 @@ pub fn read_unit<P: Pager>(read_unit_frame: &mut ReadUnitFrame, pager: &mut P, m
     read_unit_frame.read_offset = total_valid - ida;
 }
 
-fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], buffer: &mut [u8], unit: &mut Unit, pager: &mut P, multi_pager: &mut S, pager_set: &mut PagerSet) {
-    let eq_idx_opt = find_next_symbol(line, 0, line.len(), b'=');
-    if let None = eq_idx_opt {
+fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut [u8], unit: &mut Unit, pager: &mut P, multi_pager: &mut S, pager_set: &mut PagerSet) {
+    let Some(eq_idx) = find_next_symbol(line, 0, line.len(), b'=') else {
         return;
-    }
-
-    let eq_idx = eq_idx_opt.unwrap();
+    };
 
     let key = &line[..eq_idx];
     let value = &line[eq_idx + 1..];
 
-    if value.is_empty() || value.len() >= 256 {
+    if value.is_empty() || value.len() >= value_buffer.len() {
         return;
     }
 
-    buffer.fill(0);
-    buffer[..value.len()].copy_from_slice(value); 
+    value_buffer.fill(0);
+    value_buffer[..value.len()].copy_from_slice(value); 
 
     let Ok(value_cstr) = core::ffi::CStr::from_bytes_with_nul(
-        &buffer[..=value.len()]) else {
+        &value_buffer[..=value.len()]) else {
             return;
     };
 
