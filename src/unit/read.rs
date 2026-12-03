@@ -94,7 +94,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
     let value = &line[eq_idx + 1..];
 
     let mut buffer = [0u8;256];
-    buffer[..value.len()].copy_from_slice(value);
+    buffer[..value.len()].copy_from_slice(value); 
 
     match (key, &mut unit.kind) {
         (b"Type", UnitKind::Service(s)) => {
@@ -105,6 +105,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
                 _ => {}
             }
         }
+        
         (b"Restart", UnitKind::Service(s)) => {
             match value {
                 b"no" => s.restart_policy = RestartPolicy::No,
@@ -113,6 +114,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
                 _ => {}
             }
         }
+
         (b"RestartSec", UnitKind::Service(s)) => {
             let mut secs: u16 = 0;
             for &b in value {
@@ -126,77 +128,41 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
             }
             s.restart_sec = secs;
         }
+
         (b"User", UnitKind::Service(s)) => {
-            // 1. Try parsing as a raw numeric UID first (e.g., User=1000)
-            let mut uid_val: u32 = 0;
-            let mut is_numeric = true;
-            for &b in value {
-                if (b'0'..=b'9').contains(&b) {
-                    uid_val = uid_val.saturating_mul(10).saturating_add((b - b'0') as u32);
-                } else {
-                    is_numeric = false;
-                    break;
-                }
-            }
-
-            if is_numeric && !value.is_empty() {
+            if let Some(uid_val) = parse_u32_ascii(value) {
                 s.uid = uid_val;
-            } else {
-                 // 2. If it's a username string (e.g., User=www-data), resolve via libc::getpwnam
-                if value.len() < 256 {
-                    let mut stack_buf = [0u8; 256];
-                    stack_buf[..value.len()].copy_from_slice(value);
-                    // stack_buf[value.len()] is 0 (null terminator)
 
-                    if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                        unsafe {
-                            let pwd = libc::getpwnam(cstr.as_ptr());
-                            if !pwd.is_null() {
-                                s.uid = (*pwd).pw_uid;
-                            } else {
-                                // Fallback: Default to root (0) or handle error appropriately
-                                s.uid = 0;
-                            }
-                        }
+            } else if value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
+
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    unsafe {
+                        let pwd = libc::getpwnam(cstr.as_ptr());
+                        s.uid = if !pwd.is_null() { (*pwd).pw_uid } else { 0 };
                     }
                 }
             }
         }
+
         (b"Group", UnitKind::Service(s)) => {
-            let mut gid_val: u32 = 0;
-            let mut is_numeric = true;
-            for &b in value {
-                if (b'0'..=b'9').contains(&b) {
-                    gid_val = gid_val.saturating_mul(10).saturating_add((b - b'0') as u32);
-                } else {
-                    is_numeric = false;
-                    break;
-                }
-            }
-
-            if is_numeric && !value.is_empty() {
+            if let Some(gid_val) = parse_u32_ascii(value) {
                 s.gid = gid_val;
-            } else {
-                // 2. If it's a group name string (e.g., Group=www-data), resolve via libc::getgrnam
-                if value.len() < 256 {
-                    let mut stack_buf = [0u8; 256];
-                    stack_buf[..value.len()].copy_from_slice(value);
-                    // stack_buf[value.len()] is already 0 by default initialization
+            
+            } else if value.len() < 256 {
+                let mut stack_buf = [0u8; 256];
+                stack_buf[..value.len()].copy_from_slice(value);
 
-                    if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                        unsafe {
-                            let grp = libc::getgrnam(cstr.as_ptr());
-                            if !grp.is_null() {
-                                s.gid = (*grp).gr_gid;
-                            } else {
-                                // Fallback: Default to root (0) or handle error appropriately
-                                s.gid = 0;
-                            }
-                        }
+                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+                    unsafe {
+                        let grp = libc::getgrnam(cstr.as_ptr());
+                        s.gid = if !grp.is_null() { (*grp).gr_gid } else { 0 };
                     }
                 }
             }
         }
+
         (b"ExecStart", UnitKind::Service(s)) => {
             if let Ok(cstr) = CStr::from_bytes_with_nul(&buffer[..=value.len()]) {
                     if let Some(handle) = pager.append(cstr) {
@@ -219,26 +185,14 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
                 }
             }
         }
-        (b"RemainAfterExit", UnitKind::Service(s)) => {
-            let is_true = matches!(value, b"true" | b"yes" | b"1" | b"on");
-            let is_false = matches!(value, b"false" | b"no" | b"0" | b"off");
 
-            if is_true {
-                s.flags |= FLAG_REMAIN_AFTER_EXIT;
-            } else if is_false {
-                s.flags &= !FLAG_REMAIN_AFTER_EXIT;
-            }
+        (b"RemainAfterExit", UnitKind::Service(s)) => {
+            apply_flag(&mut s.flags, FLAG_REMAIN_AFTER_EXIT, value);
         }
         (b"PrivateTmp", UnitKind::Service(s)) => {
-            let is_true = matches!(value, b"true" | b"yes" | b"1" | b"on");
-            let is_false = matches!(value, b"false" | b"no" | b"0" | b"off");
-
-            if is_true {
-                s.flags |= FLAG_PRIVATE_TMP;
-            } else if is_false {
-                s.flags &= !FLAG_PRIVATE_TMP;
-            }
+            apply_flag(&mut s.flags, FLAG_PRIVATE_TMP, value);
         }
+
         (b"After" | b"Before" | b"Wants" | b"Requires", _) => {
         let mut handles = [Handle::new(0); 32]; // Max 32 items per line buffer
         let mut count = 0;
@@ -290,6 +244,36 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
             }
         }
          _ => {}
+    }
+}
+
+fn parse_u32_ascii(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut val: u32 = 0;
+    for &b in bytes {
+        if !(b'0'..=b'9').contains(&b) {
+            return None;
+        }
+        val = val.saturating_mul(10).saturating_add((b - b'0') as u32);
+    }
+    Some(val)
+}
+
+fn parse_bool_flag(value: &[u8]) -> Option<bool> {
+    match value {
+        b"true" | b"yes" | b"1" | b"on" => Some(true),
+        b"false" | b"no" | b"0" | b"off" => Some(false),
+        _ => None,
+    }
+}
+
+fn apply_flag(flags: &mut u8, bit: u8, value: &[u8]) {
+    match parse_bool_flag(value) {
+        Some(true) => *flags |= bit,
+        Some(false) => *flags &= !bit,
+        None => {}
     }
 }
 
