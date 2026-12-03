@@ -93,10 +93,75 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
     let key = &line[..eq_idx];
     let value = &line[eq_idx + 1..];
 
+    if value.is_empty() || value.len() >= 256 {
+        return;
+    }
+
     let mut buffer = [0u8;256];
     buffer[..value.len()].copy_from_slice(value); 
 
+    let Ok(value_cstr) = core::ffi::CStr::from_bytes_with_nul(
+        &buffer[..=value.len()]) else {
+            return;
+    };
+
     match (key, &mut unit.kind) {
+        // <--- Any branches --->
+
+        (b"After" | b"Before" | b"Wants" | b"Requires" | b"WantedBy", _) => {
+            let mut handles = [Handle::new(0); 32]; // Max 32 items per line buffer
+            let mut count = 0;
+                
+            // Zero-allocation whitespace tokenization of the value line
+            let mut i = 0;
+            while i < value.len() && count < handles.len() {
+                // Skip leading whitespace
+                while i < value.len() && (value[i] == b' ' || value[i] == b'\t' || value[i] == b'\r' || value[i] == b'\n') {
+                    i += 1;
+                }
+                if i >= value.len() { break; }
+                    
+                // Find token end
+                let start = i;
+                while i < value.len() && value[i] != b' ' && value[i] != b'\t' && value[i] != b'\r' && value[i] != b'\n' {
+                    i += 1;
+                }
+                let token = &value[start..i];
+                    
+                if !token.is_empty() && token.len() < 255 {
+                    let mut word_buf = [0u8; 256];
+                    word_buf[..token.len()].copy_from_slice(token);
+                    // word_buf[token.len()] is already 0 (null-terminated)
+                        
+                    if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&word_buf[..=token.len()]) {
+                        if let Some(h) = pager_set.append(cstr) {
+                            handles[count] = h;
+                            count += 1;
+                        }
+                    }
+                }
+            }
+
+            // If we successfully parsed handles, store them in the multi_pager
+            if count > 0 {
+                if let Some(multi_handle) = multi_pager.append(&handles[..count]) {
+                    match key {
+                        b"After" => { 
+                            unit.unit_section.after_handle = Some(multi_handle); 
+                            unit.unit_section.in_degree += count as u16; 
+                        },
+                        b"Before" => unit.unit_section.before_handle = Some(multi_handle),
+                        b"Wants" => unit.unit_section.wants_handle = Some(multi_handle),
+                        b"Requires" => unit.unit_section.requires_handle = Some(multi_handle),
+                        b"WantedBy" => unit.install_section.wanted_by_handle = Some(multi_handle),
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        // <--- Service branches --->
+
         (b"Type", UnitKind::Service(s)) => {
             match value {
                 b"simple" => s.service_type = ServiceType::Simple,
@@ -129,60 +194,37 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
             s.restart_sec = secs;
         }
 
-        (b"User", UnitKind::Service(s)) => {
+        (b"User", UnitKind::Service(s)) => 'arm: {
             if let Some(uid_val) = parse_u32_ascii(value) {
                 s.uid = uid_val;
-
-            } else if value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    unsafe {
-                        let pwd = libc::getpwnam(cstr.as_ptr());
-                        s.uid = if !pwd.is_null() { (*pwd).pw_uid } else { 0 };
-                    }
-                }
+                break 'arm;
+            } 
+            unsafe {
+                let pwd = libc::getpwnam(value_cstr.as_ptr());
+                s.uid = if !pwd.is_null() { (*pwd).pw_uid } else { 0 };
             }
         }
 
-        (b"Group", UnitKind::Service(s)) => {
+        (b"Group", UnitKind::Service(s)) => 'arm: {
             if let Some(gid_val) = parse_u32_ascii(value) {
                 s.gid = gid_val;
-            
-            } else if value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    unsafe {
-                        let grp = libc::getgrnam(cstr.as_ptr());
-                        s.gid = if !grp.is_null() { (*grp).gr_gid } else { 0 };
-                    }
-                }
+                break 'arm;
+            } 
+            unsafe {
+                let grp = libc::getgrnam(value_cstr.as_ptr());
+                s.gid = if !grp.is_null() { (*grp).gr_gid } else { 0 };
             }
         } 
 
         (b"ExecStart", UnitKind::Service(s)) => {
-            if let Ok(cstr) = CStr::from_bytes_with_nul(&buffer[..=value.len()]) {
-                    if let Some(handle) = pager.append(cstr) {
-                        s.exec_start_handle = handle;
-                    }
-            }    
+            if let Some(h) = pager.append(value_cstr) {
+                s.exec_start_handle = h;
+            }
         }
-        (b"WorkingDirectory", UnitKind::Service(s)) => {
-            // Ensure the value fits within our temporary stack buffer (+1 for null terminator)
-            if value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                // stack_buf[value.len()] is already 0 due to zero-initialization, 
-                // which provides the required null terminator for CStr.
 
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    if let Some(handle) = pager.append(cstr) {
-                        s.working_dir_handle = Some(handle);
-                    }
-                }
+        (b"WorkingDirectory", UnitKind::Service(s)) => {
+            if let Some(h) = pager.append(value_cstr) {
+                s.working_dir_handle = Some(h);
             }
         }
 
@@ -193,81 +235,22 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
             apply_flag(&mut s.flags, FLAG_PRIVATE_TMP, value);
         }
 
-        (b"After" | b"Before" | b"Wants" | b"Requires" | b"WantedBy", _) => {
-        let mut handles = [Handle::new(0); 32]; // Max 32 items per line buffer
-        let mut count = 0;
-            
-        // Zero-allocation whitespace tokenization of the value line
-        let mut i = 0;
-        while i < value.len() && count < handles.len() {
-            // Skip leading whitespace
-            while i < value.len() && (value[i] == b' ' || value[i] == b'\t' || value[i] == b'\r' || value[i] == b'\n') {
-                i += 1;
-            }
-            if i >= value.len() { break; }
-                
-            // Find token end
-            let start = i;
-            while i < value.len() && value[i] != b' ' && value[i] != b'\t' && value[i] != b'\r' && value[i] != b'\n' {
-                i += 1;
-            }
-            let token = &value[start..i];
-                
-            if !token.is_empty() && token.len() < 255 {
-                let mut word_buf = [0u8; 256];
-                word_buf[..token.len()].copy_from_slice(token);
-                // word_buf[token.len()] is already 0 (null-terminated)
-                    
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&word_buf[..=token.len()]) {
-                    if let Some(h) = pager_set.append(cstr) {
-                        handles[count] = h;
-                        count += 1;
-                    }
-                }
-            }
-        }
-
-            // If we successfully parsed handles, store them in the multi_pager
-            if count > 0 {
-                if let Some(multi_handle) = multi_pager.append(&handles[..count]) {
-                    match key {
-                        b"After" => { 
-                            unit.unit_section.after_handle = Some(multi_handle); 
-                            unit.unit_section.in_degree += count as u16; 
-                        },
-                        b"Before" => unit.unit_section.before_handle = Some(multi_handle),
-                        b"Wants" => unit.unit_section.wants_handle = Some(multi_handle),
-                        b"Requires" => unit.unit_section.requires_handle = Some(multi_handle),
-                        b"WantedBy" => unit.install_section.wanted_by_handle = Some(multi_handle),
-                        _ => {}
-                    }
-                }
-            }
-        }
-
         // <--- Socket branches --->
          
         (b"ListenStream" | b"ListenDatagram" | b"ListenFIFO" | b"Socket" | b"Unit", 
         UnitKind::Socket(sk)) => {
-            if value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
+            let h = match key {
+                b"ListenStream" | b"ListenDatagram" | b"ListenFIFO" => pager.append(value_cstr),
+                b"Socket" | b"Unit" => pager_set.append(value_cstr),
+                _ => unreachable!(),
+            };
 
-                    let handle = match key {
-                        b"ListenStream" | b"ListenDatagram" | b"ListenFIFO" => pager.append(cstr),
-                        b"Socket" | b"Unit" => pager_set.append(cstr),
-                        _ => { return; },
-                    };
-
-                    match key {
-                        b"ListenStream" => sk.listen_stream_handle = handle,
-                        b"ListenDatagram" => sk.listen_datagram_handle = handle,
-                        b"ListenFIFO" => sk.listen_fifo_handle = handle,
-                        b"Socket" | b"Unit" => sk.unit_handle = handle,
-                        _ => {},
-                    }
-                }
+            match key {
+                b"ListenStream" => sk.listen_stream_handle = h,
+                b"ListenDatagram" => sk.listen_datagram_handle = h,
+                b"ListenFIFO" => sk.listen_fifo_handle = h,
+                b"Socket" | b"Unit" => sk.unit_handle = h,
+                _ => {},
             }
         }
 
@@ -303,25 +286,17 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
         // <--- Timer branches --->
 
         (b"OnBootSec" | b"OnActiveSec" | b"OnUnitActiveSec", UnitKind::Timer(tm)) => {
-            if let Some(secs) = parse_u32_ascii(value) {
-                match key {
-                    b"OnBootSec" => tm.on_boot_sec = secs,
-                    b"OnActiveSec" => tm.on_active_sec = secs,
-                    b"OnUnitActiveSec" => tm.on_unit_active_sec = secs,
+            match (key, parse_u32_ascii(value)) {
+                (b"OnBootSec", Some(s)) => tm.on_boot_sec = s,
+                (b"OnActiveSec", Some(s)) => tm.on_active_sec = s,
+                (b"OnUnitActiveSec", Some(s)) => tm.on_unit_active_sec = s,
                 _ => {}
-                }
             }
         }
 
         (b"Unit", UnitKind::Timer(tm)) => {
-            if !value.is_empty() && value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    if let Some(handle) = pager_set.append(cstr) {
-                        tm.unit_handle = Some(handle);
-                    }
-                }
+            if let Some(h) = pager_set.append(value_cstr) {
+                tm.unit_handle = Some(h);
             }
         }
 
@@ -335,19 +310,12 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
 
         // <--- Mount branches --->
         (b"What" | b"Where" | b"Type" | b"Options", UnitKind::Mount(m)) => {
-            if !value.is_empty() && value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    let handle = pager.append(cstr);
-                    match (key, handle) {
-                        (b"What", Some(h)) => m.what_handle = h,
-                        (b"Where", Some(h)) => m.where_handle = h,
-                        (b"Type", h) => m.fstype_handle = h,
-                        (b"Options", h) => m.options_handle = h,
-                        _ => {}
-                    }
-                }
+            match (key, pager.append(value_cstr)) {
+                (b"What", Some(h)) => m.what_handle = h,
+                (b"Where", Some(h)) => m.where_handle = h,
+                (b"Type", h) => m.fstype_handle = h,
+                (b"Options", h) => m.options_handle = h,
+                _ => {}
             }
         }
 
@@ -368,21 +336,16 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
         // <--- Automount --->
 
         (b"Where" | b"Unit", UnitKind::Automount(a)) => {
-            if !value.is_empty() && value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    let handle = match key {
-                        b"Where" => pager.append(cstr),
-                        b"Unit" => pager_set.append(cstr),
-                        _ => None,
-                    };
-                    match (key, handle) {
-                        (b"Where", Some(h)) => a.where_handle = h,
-                        (b"Unit", h) => a.unit_handle = h,
-                        _ => {}
-                    }
-                }
+            let handle = match key {
+                b"Where" => pager.append(value_cstr),
+                b"Unit" => pager_set.append(value_cstr),
+                _ => None,
+            };
+            
+            match (key, handle) {
+                (b"Where", Some(h)) => a.where_handle = h,
+                (b"Unit", h) => a.unit_handle = h,
+                _ => {}
             }
         }
 
@@ -399,14 +362,8 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
             // <--- Swap branches --->
 
         (b"What", UnitKind::Swap(sw)) => {
-            if !value.is_empty() && value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    if let Some(h) = pager.append(cstr) {
-                        sw.what_handle = h;
-                    }
-                }
+            if let Some(h) = pager.append(value_cstr) {
+                sw.what_handle = h;
             }
         }
 
@@ -435,23 +392,18 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
         // <--- Path branches --->
 
         (b"PathExists" | b"PathChanged" | b"PathModified" | b"Unit", UnitKind::Path(p)) => {
-            if !value.is_empty() && value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    let handle = match key {
-                        b"PathExists" | b"PathChanged" | b"PathModified" => pager.append(cstr),
-                        b"Unit" => pager_set.append(cstr),
-                        _ => None,
-                    };
-                    match (key, handle) {
-                        (b"PathExists", h) => p.path_exists_handle = h,
-                        (b"PathChanged", h) => p.path_changed_handle = h,
-                        (b"PathModified", h) => p.path_modified_handle = h,
-                        (b"Unit", h) => p.unit_handle = h,
-                        _ => {}
-                    }
-                }
+            let handle = match key {
+                b"PathExists" | b"PathChanged" | b"PathModified" => pager.append(value_cstr),
+                b"Unit" => pager_set.append(value_cstr),
+                _ => unreachable!(),
+            };
+
+            match (key, handle) {
+                (b"PathExists", h) => p.path_exists_handle = h,
+                (b"PathChanged", h) => p.path_changed_handle = h,
+                (b"PathModified", h) => p.path_modified_handle = h,
+                (b"Unit", h) => p.unit_handle = h,
+                _ => unreachable!()
             }
         }
 
@@ -462,17 +414,10 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
         // <--- Device branches --->
 
         (b"SysfsPath" | b"UdevTag", UnitKind::Device(d)) => {
-            if !value.is_empty() && value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    let handle = pager.append(cstr);
-                    match (key, handle) {
-                        (b"SysfsPath", h) => d.sysfs_path_handle = h,
-                        (b"UdevTag", h) => d.udev_tag_handle = h,
-                        _ => {}
-                    }
-                }
+            match (key, pager.append(value_cstr)) {
+                (b"SysfsPath", h) => d.sysfs_path_handle = h,
+                (b"UdevTag", h) => d.udev_tag_handle = h,
+                _ => unreachable!(),
             }
         }
 
@@ -483,13 +428,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
         // <--- Slice branches --->
 
         (b"Slice" | b"ParentSlice", UnitKind::Slice(sl)) => {
-            if !value.is_empty() && value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    sl.parent_slice_handle = pager_set.append(cstr);
-                }
-            }
+            sl.parent_slice_handle = pager_set.append(value_cstr);
         }
 
         (b"CPUWeight" | b"IOWeight", UnitKind::Slice(sl)) => {
@@ -554,13 +493,7 @@ fn parse_and_apply_service_line<P: Pager, S: SlicePager>(line: &[u8], unit: &mut
         // <--- Scope branches --->
 
         (b"Slice" | b"ParentSlice", UnitKind::Scope(sc)) => {
-            if !value.is_empty() && value.len() < 256 {
-                let mut stack_buf = [0u8; 256];
-                stack_buf[..value.len()].copy_from_slice(value);
-                if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&stack_buf[..=value.len()]) {
-                    sc.slice_handle = pager_set.append(cstr);
-                }
-            }
+            sc.slice_handle = pager_set.append(value_cstr);
         }
 
         (b"PIDsMax" | b"TasksMax", UnitKind::Scope(sc)) => {
