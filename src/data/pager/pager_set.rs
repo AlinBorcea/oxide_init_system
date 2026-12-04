@@ -26,7 +26,7 @@ impl Drop for PagerSet {
 
 impl Pager for PagerSet {
     fn append(&mut self, str: &CStr) -> Option<Handle> {
-        match internal::lookup_str(&mut self.pager_data, str) {
+        match internal::lookup_str(&self.pager_data, str) {
             Some(h) => Some(h),
             None => internal::append(&mut self.pager_data, str),
         }

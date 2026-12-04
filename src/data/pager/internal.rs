@@ -98,7 +98,7 @@ pub(super) fn resize_positions(pd: &mut PagerData) -> bool {
     true
 }
 
-pub(super) fn lookup_str(pd: &mut PagerData, str: &CStr) -> Option<Handle> {
+pub(super) fn lookup_str(pd: &PagerData, str: &CStr) -> Option<Handle> {
     for index in 0..pd.position_length {
         let position = unsafe { pd.positions.add(index as usize).read() };
         let page = unsafe { pd.pages.add(position.page as usize).read().unwrap() };
