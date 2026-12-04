@@ -6,7 +6,7 @@ pub trait Pager {
 }
 
 pub trait SlicePager {
-    fn append(&mut self, str: &[Handle]) -> Option<Handle>;
+    fn append(&mut self, handles: &[Handle]) -> Option<Handle>;
     fn find(&self, handle: &Handle) -> &[Handle];
 }
 

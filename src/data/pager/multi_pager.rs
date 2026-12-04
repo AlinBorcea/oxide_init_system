@@ -116,7 +116,7 @@ impl Drop for MultiPager {
 }
 
 impl SlicePager for MultiPager {
-    fn append(&mut self, str: &[Handle]) -> Option<Handle> {
+    fn append(&mut self, handles: &[Handle]) -> Option<Handle> {
         if self.page_length >= self.page_capacity && self.page_capacity < 255 {
             if !self.resize_pages() {
                 return None;
@@ -138,7 +138,7 @@ impl SlicePager for MultiPager {
             }
 
             let page = page_optional.as_mut().unwrap();
-            let position_on_page = page_add(page, str);
+            let position_on_page = page_add(page, handles);
             if let None = position_on_page {
                 self.page_length = index + 1;
                 continue;
@@ -156,7 +156,7 @@ impl SlicePager for MultiPager {
         }
 
         if self.page_capacity < 255 {
-            return self.append(str);
+            return self.append(handles);
         }
 
         None
@@ -203,8 +203,8 @@ pub fn page_delete(page: &PageHandles) {
     unsafe { libc::free(page.raw_ptr as *mut c_void); }
 }
 
-pub fn page_add(page: &mut PageHandles, str: &[Handle]) -> Option<PositionOnPage> {
-    if !page_has_room(page, str) {
+pub fn page_add(page: &mut PageHandles, handles: &[Handle]) -> Option<PositionOnPage> {
+    if !page_has_room(page, handles) {
         return None;
     }
 
@@ -213,13 +213,13 @@ pub fn page_add(page: &mut PageHandles, str: &[Handle]) -> Option<PositionOnPage
     
     unsafe {
         let ptr = page.raw_ptr.add(page.length as usize);
-        core::ptr::copy_nonoverlapping(str.as_ptr(), ptr, str.len());
+        core::ptr::copy_nonoverlapping(handles.as_ptr(), ptr, handles.len());
     }
 
-    page.length += str.len() as u16;
+    page.length += handles.len() as u16;
     Some(PositionOnPage { 
         index: start_index, 
-        length: str.len() as u16 
+        length: handles.len() as u16 
     })
 }
 
@@ -228,6 +228,6 @@ pub fn page_find<'a>(page: &'a PageHandles, position: &PositionOnPage) -> &'a [H
     unsafe { core::slice::from_raw_parts(raw, position.length as usize) }
 }
 
-pub fn page_has_room(page: &PageHandles, str: &[Handle]) -> bool {
-    str.len() <= (page.capacity - page.length) as usize
+pub fn page_has_room(page: &PageHandles, handles: &[Handle]) -> bool {
+    handles.len() <= (page.capacity - page.length) as usize
 }
