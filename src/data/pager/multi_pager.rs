@@ -3,7 +3,7 @@ use libc::{size_t, c_void};
 use crate::{pager::Handle, pager::SlicePager};
 
 pub struct MultiPager {
-    pages: *mut Option<Page>,
+    pages: *mut Option<PageHandles>,
     positions: *mut PositionInPager,
     page_size: u16,
     page_length: u8,
@@ -25,9 +25,9 @@ impl MultiPager {
     pub fn new(number_of_pages: u8, page_size: u16, maximum_str_size: u16, 
         position_capacity: u16, position_resize_by: u8, page_resize_by: u8) -> Option<Self> {
 
-        let pages_size_bytes = core::mem::size_of::<Option<Page>>();
+        let pages_size_bytes = core::mem::size_of::<Option<PageHandles>>();
         let raw_pages = unsafe { 
-            libc::malloc(pages_size_bytes * (number_of_pages as usize)) as *mut Option<Page> 
+            libc::malloc(pages_size_bytes * (number_of_pages as usize)) as *mut Option<PageHandles> 
         };
         if raw_pages.is_null() {
             return None;
@@ -60,7 +60,7 @@ impl MultiPager {
     }
 
     fn resize_pages(&mut self) -> bool {
-        let pages_size_bytes = core::mem::size_of::<Option<Page>>();
+        let pages_size_bytes = core::mem::size_of::<Option<PageHandles>>();
         let new_buffer = unsafe { libc::realloc(self.pages as *mut c_void, 
             pages_size_bytes * (self.page_capacity + self.page_resize_by) as usize) 
         };
@@ -70,7 +70,7 @@ impl MultiPager {
         }
 
         let old_capacity = self.page_capacity;
-        self.pages = new_buffer as *mut Option<Page>;
+        self.pages = new_buffer as *mut Option<PageHandles>;
         self.page_capacity += self.page_resize_by;
 
         for index in old_capacity..self.page_capacity {
@@ -173,7 +173,7 @@ impl SlicePager for MultiPager {
 
 }
 
-pub struct Page {
+pub struct PageHandles {
     raw_ptr: *mut Handle,
     length: u16,
     capacity: u16
@@ -185,25 +185,25 @@ pub struct PositionOnPage {
     length: u16,
 }
 
-pub fn page_new(size: u16) -> Option<Page> {
+pub fn page_new(size: u16) -> Option<PageHandles> {
     let handle_size = core::mem::size_of::<Handle>();
     let raw_ptr = unsafe { libc::malloc(handle_size * size as size_t) as *mut Handle };
     if raw_ptr.is_null() {
         return None;
     }
 
-    Some(Page {
+    Some(PageHandles {
         raw_ptr: raw_ptr,
         length: 0,
         capacity: size
     })
 }
 
-pub fn page_delete(page: &Page) {
+pub fn page_delete(page: &PageHandles) {
     unsafe { libc::free(page.raw_ptr as *mut c_void); }
 }
 
-pub fn page_add(page: &mut Page, str: &[Handle]) -> Option<PositionOnPage> {
+pub fn page_add(page: &mut PageHandles, str: &[Handle]) -> Option<PositionOnPage> {
     if !page_has_room(page, str) {
         return None;
     }
@@ -223,11 +223,11 @@ pub fn page_add(page: &mut Page, str: &[Handle]) -> Option<PositionOnPage> {
     })
 }
 
-pub fn page_find<'a>(page: &'a Page, position: &PositionOnPage) -> &'a [Handle] {
+pub fn page_find<'a>(page: &'a PageHandles, position: &PositionOnPage) -> &'a [Handle] {
     let raw = unsafe { page.raw_ptr.add(position.index as usize) };
     unsafe { core::slice::from_raw_parts(raw, position.length as usize) }
 }
 
-pub fn page_has_room(page: &Page, str: &[Handle]) -> bool {
+pub fn page_has_room(page: &PageHandles, str: &[Handle]) -> bool {
     str.len() <= (page.capacity - page.length) as usize
 }
