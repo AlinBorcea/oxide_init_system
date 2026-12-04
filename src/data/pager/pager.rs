@@ -11,14 +11,14 @@ pub trait SlicePager {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Handle(usize);
+pub struct Handle(u16);
 
 impl Handle {
-    pub(crate) fn new(val: usize) -> Self {
+    pub(crate) fn new(val: u16) -> Self {
         Handle(val)
     }
 
-    pub(crate) fn value(&self) -> usize {
+    pub(crate) fn value(&self) -> u16 {
         self.0
     }
 }

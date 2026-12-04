@@ -9,8 +9,8 @@ pub struct MultiPager {
     page_length: u8,
     page_capacity: u8,
     page_resize_by: u8,
-    position_length: usize,
-    position_capacity: usize,
+    position_length: u16,
+    position_capacity: u16,
     position_resize_by: u8,
     _maximum_str_size: u16,
 }
@@ -23,7 +23,7 @@ pub struct PositionInPager {
 
 impl MultiPager {
     pub fn new(number_of_pages: u8, page_size: u16, maximum_str_size: u16, 
-        position_capacity: usize, position_resize_by: u8, page_resize_by: u8) -> Option<Self> {
+        position_capacity: u16, position_resize_by: u8, page_resize_by: u8) -> Option<Self> {
 
         let pages_size_bytes = core::mem::size_of::<Option<Page>>();
         let raw_pages = unsafe { 
@@ -34,7 +34,7 @@ impl MultiPager {
         }
 
         let positions_size = core::mem::size_of::<PositionInPager>();
-        let raw_positions = unsafe { libc::malloc(positions_size * position_capacity) as *mut PositionInPager };
+        let raw_positions = unsafe { libc::malloc(positions_size * position_capacity as usize) as *mut PositionInPager };
         if raw_positions.is_null() {
             unsafe { libc::free(raw_pages as *mut c_void); }
             return None;
@@ -87,14 +87,14 @@ impl MultiPager {
     fn resize_positions(&mut self) -> bool {
         let position_size = core::mem::size_of::<PositionInPager>();
         let new_bufer = unsafe { libc::realloc(self.positions as *mut c_void, 
-            position_size * (self.position_capacity + self.position_resize_by as usize)) 
+            position_size * (self.position_capacity as usize + self.position_resize_by as usize)) 
         };
         if new_bufer.is_null() {
             return false;
         }
 
         self.positions = new_bufer as *mut PositionInPager;
-        self.position_capacity += self.position_resize_by as usize;
+        self.position_capacity += self.position_resize_by as u16;
         true
     }
 
@@ -149,7 +149,7 @@ impl SlicePager for MultiPager {
                 position_on_page: position_on_page.unwrap()
             };
 
-            unsafe { self.positions.add(self.position_length).write(position) };
+            unsafe { self.positions.add(self.position_length as usize).write(position) };
             self.position_length += 1;
 
             return Some(Handle::new(self.position_length-1));
@@ -163,7 +163,7 @@ impl SlicePager for MultiPager {
     }
 
     fn find(&self, handle: &Handle) -> &[Handle] {
-        let position_raw = unsafe { self.positions.add(handle.value()) };
+        let position_raw = unsafe { self.positions.add(handle.value() as usize) };
         let position = unsafe { *position_raw };
         let page_ptr = unsafe { self.pages.add(position.page as usize) }; 
         let page_optional = unsafe { &*page_ptr };
