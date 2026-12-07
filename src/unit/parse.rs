@@ -176,7 +176,7 @@ fn parse_and_apply_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut
             apply_flag(&mut s.flags, FLAG_REMAIN_AFTER_EXIT, value);
         }
         (b"PrivateTmp", UnitKind::Service(s)) => {
-            apply_flag(&mut s.flags, FLAG_PRIVATE_TMP, value);
+            apply_flag(&mut s.flags, FLAG_PRIVATE_TMP_U8, value);
         }
 
         // <--- Socket branches --->
