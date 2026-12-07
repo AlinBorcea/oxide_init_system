@@ -4,9 +4,10 @@ use libc;
 use libc::{c_void, c_char};
 
 use crate::data::unit_file::*;
-use crate::data::pager::pager::Pager;
+use crate::data::pager::pager::{Pager, SlicePager};
+use crate::unit::namespace;
 
-pub fn _run_unit(unit: &Unit, path: &CStr) -> Result<i32, &'static str> {
+pub fn run_service<P: Pager, M: SlicePager>(unit: &Unit, path: &CStr, pager: &P, multi_pager: &M) -> Result<i32, &'static str> {
     let arg0 = path.as_ptr() as *const c_char;
     let argv: [*const c_char; 2] = [arg0, core::ptr::null()];
     let envp: [*const c_char; 1] = [core::ptr::null()];
@@ -24,6 +25,14 @@ pub fn _run_unit(unit: &Unit, path: &CStr) -> Result<i32, &'static str> {
 
             if pid == 0 {
                 // --- CHILD PROCESS ---
+                if let Err(_) = namespace::apply_flags(s) {
+                    unsafe { libc::_exit(127) };
+                }
+
+                if let Err(_) = namespace::apply_fields(s, pager, multi_pager) {
+                    unsafe { libc::_exit(127) };
+                }
+
                 unsafe { libc::execve(
                     path.as_ptr() as *const c_char,
                     argv.as_ptr(),
@@ -46,6 +55,15 @@ pub fn _run_unit(unit: &Unit, path: &CStr) -> Result<i32, &'static str> {
 
             if pid == 0 {
                 // --- CHILD PROCESS ---
+
+                if let Err(_) = namespace::apply_flags(s) {
+                    unsafe { libc::_exit(127) };
+                }
+
+                if let Err(_) = namespace::apply_fields(s, pager, multi_pager) {
+                    unsafe { libc::_exit(127) };
+                }
+
                 unsafe { libc::execve(
                     path.as_ptr() as *const c_char,
                     argv.as_ptr(),
@@ -98,6 +116,15 @@ pub fn _run_unit(unit: &Unit, path: &CStr) -> Result<i32, &'static str> {
                 if grandchild_pid == 0 {
                     // --- GRANDCHILD (Actual Daemon) ---
                     // Exec into service
+
+                    if let Err(_) = namespace::apply_flags(s) {
+                        unsafe { libc::_exit(127) };
+                    }
+
+                    if let Err(_) = namespace::apply_fields(s, pager, multi_pager) {
+                        unsafe { libc::_exit(127) };
+                    }
+
                     unsafe { libc::execve(
                     path.as_ptr() as *const c_char,
                     argv.as_ptr(),
