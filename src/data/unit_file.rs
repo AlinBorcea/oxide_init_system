@@ -3,8 +3,38 @@ use crate::pager::Handle;
 ///Flags
 ///Service
 pub const FLAG_REMAIN_AFTER_EXIT: u8 = 1 << 0; // RemainAfterExit=
-pub const FLAG_PRIVATE_TMP: u8      = 1 << 1; // PrivateTmp=
+pub const FLAG_PRIVATE_TMP_U8: u8      = 1 << 1; // PrivateTmp=
 pub const _FLAG_NO_NEW_PRIVILEGES: u8 = 1 << 2; // NoNewPrivileges=
+// --- Multi-value fields (2 bits each) ---
+
+// ProtectSystem= (bits 0..=1)
+pub const PROTECT_SYSTEM_MASK: u16   = 0b0000_0000_0000_0011;
+pub const PROTECT_SYSTEM_NO: u16     = 0b00 << 0; // ProtectSystem=no (default)
+pub const PROTECT_SYSTEM_YES: u16    = 0b01 << 0; // ProtectSystem=yes (/usr, /boot read-only)
+pub const PROTECT_SYSTEM_FULL: u16   = 0b10 << 0; // ProtectSystem=full (/usr, /boot, /etc read-only)
+pub const PROTECT_SYSTEM_STRICT: u16 = 0b11 << 0; // ProtectSystem=strict (root FS read-only)
+
+// ProtectHome= (bits 2..=3)
+pub const PROTECT_HOME_MASK: u16     = 0b0000_0000_0000_1100;
+pub const PROTECT_HOME_NO: u16       = 0b00 << 2; // ProtectHome=no (default)
+pub const PROTECT_HOME_YES: u16      = 0b01 << 2; // ProtectHome=yes (/home, /root, /run/user hidden/inaccessible)
+pub const PROTECT_HOME_RO: u16       = 0b10 << 2; // ProtectHome=read-only (/home, /root, /run/user read-only)
+pub const PROTECT_HOME_TMPFS: u16    = 0b11 << 2; // ProtectHome=tmpfs (fresh tmpfs over home paths)
+
+// --- Single-bit boolean switches (bits 4..=15) ---
+
+pub const FLAG_PRIVATE_TMP: u16              = 1 << 4;  // PrivateTmp=
+pub const FLAG_PRIVATE_NETWORK: u16          = 1 << 5;  // PrivateNetwork=
+pub const FLAG_PRIVATE_PIDS: u16             = 1 << 6;  // PrivatePIDs=
+pub const FLAG_PRIVATE_IPC: u16              = 1 << 7;  // PrivateIPC=
+pub const FLAG_PRIVATE_USERS: u16            = 1 << 8;  // PrivateUsers=
+pub const FLAG_PRIVATE_DEVICES: u16          = 1 << 9;  // PrivateDevices=
+pub const FLAG_PRIVATE_MOUNTS: u16           = 1 << 10; // PrivateMounts=
+pub const FLAG_PROTECT_KERNEL_TUNABLES: u16  = 1 << 11; // ProtectKernelTunables=
+pub const FLAG_PROTECT_KERNEL_MODULES: u16   = 1 << 12; // ProtectKernelModules=
+pub const FLAG_PROTECT_KERNEL_LOGS: u16      = 1 << 13; // ProtectKernelLogs=
+pub const FLAG_PROTECT_CONTROL_GROUPS: u16   = 1 << 14; // ProtectControlGroups=
+pub const FLAG_PROTECT_HOSTNAME: u16         = 1 << 15; // ProtectHostname=
 
 ///Socket
 pub const FLAG_SOCKET_ACCEPT: u8 = 1 << 3; // Accept=
@@ -77,6 +107,22 @@ pub struct ServiceSection {
     pub uid: u32,
     pub gid: u32,
     pub flags: u8,
+
+    // Namespace & Isolation Flags (e.g., PrivateTmp, PrivateNetwork, PrivatePIDs,
+    // PrivateIPC, ProtectHostname, ProtectSystem, ProtectHome)
+    pub isolation_flags: u16,
+
+    // Single-Path / String Isolation Handles
+    pub root_directory_handle: Option<Handle>,   // RootDirectory= (chroot / pivot_root)
+    pub hostname_handle: Option<Handle>,         // Hostname= (UTS namespace)
+    pub network_ns_path_handle: Option<Handle>,  // NetworkNamespacePath= (setns)
+
+    // Multi-Path List Handles (start handle + count in PageHandles)
+    pub bind_paths_handle: Option<Handle>,        // BindPaths=
+    pub bind_ro_paths_handle: Option<Handle>,     // BindReadOnlyPaths=
+    pub rw_paths_handle: Option<Handle>,          // ReadWritePaths=
+    pub ro_paths_handle: Option<Handle>,          // ReadOnlyPaths=
+    pub inaccessible_paths_handle: Option<Handle>,// InaccessiblePaths=
 }
 
 pub struct TargetSection {
@@ -197,6 +243,16 @@ pub fn default_service_unit() -> Unit {
             uid: 0,
             gid: 0,
             flags: 0,
+
+            isolation_flags: 0,
+            root_directory_handle: None,
+            hostname_handle: None,
+            network_ns_path_handle: None,
+            bind_paths_handle: None,
+            bind_ro_paths_handle: None,
+            rw_paths_handle: None,
+            inaccessible_paths_handle: None,
+            ro_paths_handle: None,
         }),
     }
 }
