@@ -114,7 +114,7 @@ fn parse_and_apply_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut
                 _ => {}
             }
         }
-
+ 
         (b"Restart", UnitKind::Service(s)) => {
             match value {
                 b"no" => s.restart_policy = RestartPolicy::No,
@@ -177,6 +177,18 @@ fn parse_and_apply_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut
         }
         (b"PrivateTmp", UnitKind::Service(s)) => {
             apply_flag(&mut s.flags, FLAG_PRIVATE_TMP_U8, value);
+        }
+
+        (b"RootDirectory", UnitKind::Service(s)) => {
+            s.root_directory_handle = pager.append(value_cstr);
+        }
+
+        (b"Hostname", UnitKind::Service(s)) => {
+            s.hostname_handle = pager.append(value_cstr);
+        }
+
+        (b"NetworkNamespacePath", UnitKind::Service(s)) => {
+            s.network_ns_path_handle = pager.append(value_cstr);
         }
 
         // <--- Socket branches --->
