@@ -54,37 +54,7 @@ fn parse_and_apply_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut
 
         (b"After" | b"Before" | b"Wants" | b"Requires" | b"WantedBy", _) => {
             let mut handles = [Handle::new(0); 32]; // Max 32 items per line buffer
-            let mut count = 0;
-                
-            // Zero-allocation whitespace tokenization of the value line
-            let mut i = 0;
-            while i < value.len() && count < handles.len() {
-                // Skip leading whitespace
-                while i < value.len() && (value[i] == b' ' || value[i] == b'\t' || value[i] == b'\r' || value[i] == b'\n') {
-                    i += 1;
-                }
-                if i >= value.len() { break; }
-                    
-                // Find token end
-                let start = i;
-                while i < value.len() && value[i] != b' ' && value[i] != b'\t' && value[i] != b'\r' && value[i] != b'\n' {
-                    i += 1;
-                }
-                let token = &value[start..i];
-                    
-                if !token.is_empty() && token.len() < 255 {
-                    let mut word_buf = [0u8; 256];
-                    word_buf[..token.len()].copy_from_slice(token);
-                    // word_buf[token.len()] is already 0 (null-terminated)
-                        
-                    if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&word_buf[..=token.len()]) {
-                        if let Some(h) = pager_set.append(cstr) {
-                            handles[count] = h;
-                            count += 1;
-                        }
-                    }
-                }
-            }
+            let count = parse_multi_value_line(value, pager_set, &mut handles);
 
             // If we successfully parsed handles, store them in the multi_pager
             if count > 0 {
@@ -464,6 +434,43 @@ fn parse_and_apply_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut
 
          _ => {} // End of main match
     }
+}
+
+fn parse_multi_value_line<P: Pager>(value: &[u8], pager: &mut P, handles: &mut [Handle]) -> usize {
+    let mut count = 0;
+                
+    // Zero-allocation whitespace tokenization of the value line
+    let mut i = 0;
+    while i < value.len() && count < handles.len() {
+        // Skip leading whitespace
+        while i < value.len() && (value[i] == b' ' || value[i] == b'\t' || value[i] == b'\r' || value[i] == b'\n') {
+            i += 1;
+        }
+        
+        if i >= value.len() { break; }
+                    
+        // Find token end
+        let start = i;
+        while i < value.len() && value[i] != b' ' && value[i] != b'\t' && value[i] != b'\r' && value[i] != b'\n' {
+            i += 1;
+        }
+        let token = &value[start..i];
+                    
+        if !token.is_empty() && token.len() < 255 {
+            let mut word_buf = [0u8; 256];
+            word_buf[..token.len()].copy_from_slice(token);
+                    // word_buf[token.len()] is already 0 (null-terminated)
+                        
+            if let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(&word_buf[..=token.len()]) {
+                if let Some(h) = pager.append(cstr) {
+                    handles[count] = h;
+                    count += 1;
+                }
+            }
+        }
+    }
+
+    count
 }
 
 fn parse_u32_ascii(bytes: &[u8]) -> Option<u32> {
