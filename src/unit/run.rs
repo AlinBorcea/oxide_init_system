@@ -179,18 +179,192 @@ pub fn run_target(unit: &Unit) -> Result<i32, &'static str> {
     Ok(0)
 }
 
-pub fn run_socket(unit: &Unit) -> Result<i32, &'static str> {
-    let UnitKind::Socket(_s) = &unit.kind else {
+pub fn run_socket<P: Pager>(unit: &Unit, pager: &P) -> Result<i32, &'static str> {
+    let UnitKind::Socket(s) = &unit.kind else {
         return Err("Not a socket");
     };
 
-    Ok(0)
+    let mut primary_fd: Option<libc::c_int> = None;
+
+    if let Some(h) = s.listen_stream_handle {
+        let raw = pager.find(&h).to_bytes(); // Adapt to your Pager slice/pointer accessor
+        let fd = bind_unix_socket(raw, libc::SOCK_STREAM, s.backlog)?;
+        if s.socket_mode != 0 {
+            let mut pbuf = [0u8; 256];
+            copy_cstr_to_buf(raw, &mut pbuf)?;
+            unsafe { libc::chmod(pbuf.as_ptr() as *const libc::c_char, s.socket_mode as libc::mode_t); }
+        }
+        primary_fd = primary_fd.or(Some(fd));
+    }
+
+    if let Some(h) = s.listen_datagram_handle {
+        let raw = pager.find(&h).to_bytes();
+        let fd = bind_unix_socket(raw, libc::SOCK_DGRAM, s.backlog)?;
+        if s.socket_mode != 0 {
+            let mut pbuf = [0u8; 256];
+            copy_cstr_to_buf(raw, &mut pbuf)?;
+            unsafe { libc::chmod(pbuf.as_ptr() as *const libc::c_char, s.socket_mode as libc::mode_t); }
+        }
+        primary_fd = primary_fd.or(Some(fd));
+    }
+
+    if let Some(h) = s.listen_fifo_handle {
+        let mode = if s.socket_mode != 0 {
+            s.socket_mode as libc::mode_t
+        } else {
+            0o660
+        };
+        let raw = pager.find(&h).to_bytes();
+        let fd = open_fifo(raw, mode)?;
+        primary_fd = primary_fd.or(Some(fd));
+    }
+
+    //let _ = c_void::default as fn();
+    //let _ = ptr::null::<u8>();
+
+    match primary_fd {
+        Some(fd) => Ok(fd),
+        None => Err("No listen handle configured on socket unit"),
+    }
+}
+
+// Adjust imports to match your `unit` and `libc` types.
+fn copy_cstr_to_buf<const N: usize>(bytes: &[u8], out: &mut [u8; N]) -> Result<(), &'static str> {
+    let trimmed = match bytes.iter().position(|&b| b == 0) {
+        Some(idx) => &bytes[..idx],
+        None => bytes,
+    };
+    if trimmed.is_empty() || trimmed.len() >= N {
+        return Err("Socket path empty or too long");
+    }
+    out[..trimmed.len()].copy_from_slice(trimmed);
+    out[trimmed.len()] = 0;
+    Ok(())
+}
+
+fn bind_unix_socket(path_bytes: &[u8], sock_type: libc::c_int, backlog: u16) -> Result<libc::c_int, &'static str> {
+    let mut addr: libc::sockaddr_un = unsafe { core::mem::zeroed() };
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+
+    let sun_path_bytes: &mut [u8] = unsafe {
+        core::slice::from_raw_parts_mut(
+            addr.sun_path.as_mut_ptr() as *mut u8,
+            addr.sun_path.len(),
+        )
+    };
+    let trimmed = match path_bytes.iter().position(|&b| b == 0) {
+        Some(idx) => &path_bytes[..idx],
+        None => path_bytes,
+    };
+    if trimmed.is_empty() || trimmed.len() >= sun_path_bytes.len() {
+        return Err("Unix socket path invalid or too long");
+    }
+    sun_path_bytes[..trimmed.len()].copy_from_slice(trimmed);
+    sun_path_bytes[trimmed.len()] = 0;
+
+    // Clean up any stale socket file before binding.
+    unsafe {
+        libc::unlink(addr.sun_path.as_ptr());
+    }
+
+    let fd = unsafe { libc::socket(libc::AF_UNIX, sock_type, 0) };
+    if fd < 0 {
+        return Err("socket() failed");
+    }
+
+    let addr_len = core::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+    let bind_res = unsafe {
+        libc::bind(
+            fd,
+            &addr as *const libc::sockaddr_un as *const libc::sockaddr,
+            addr_len,
+        )
+    };
+    if bind_res < 0 {
+        unsafe { libc::close(fd); }
+        return Err("bind() failed");
+    }
+
+    if sock_type == libc::SOCK_STREAM {
+        let listen_res = unsafe { libc::listen(fd, backlog as libc::c_int) };
+        if listen_res < 0 {
+            unsafe { libc::close(fd); }
+            return Err("listen() failed");
+        }
+    }
+
+    Ok(fd)
+}
+
+fn open_fifo(path_bytes: &[u8], mode: libc::mode_t) -> Result<libc::c_int, &'static str> {
+    let mut buf = [0u8; 256];
+    copy_cstr_to_buf(path_bytes, &mut buf)?;
+    let c_path = buf.as_ptr() as *const libc::c_char;
+
+    let mk = unsafe { libc::mkfifo(c_path, mode) };
+    if mk < 0 {
+        let err = unsafe { *libc::__errno_location() };
+        if err != libc::EEXIST {
+            return Err("mkfifo() failed");
+        }
+    }
+
+    // O_RDWR | O_NONBLOCK keeps a write side open so poll/epoll doesn't spin on EOF.
+    let fd = unsafe { libc::open(c_path, libc::O_RDWR | libc::O_NONBLOCK) };
+    if fd < 0 {
+        return Err("open() on FIFO failed");
+    }
+
+    Ok(fd)
 }
 
 pub fn run_timer(unit: &Unit) -> Result<i32, &'static str> {
-    let UnitKind::Timer(_t) = &unit.kind else {
+    let UnitKind::Timer(t) = &unit.kind else {
         return Err("Not a timer");
     };
+
+    if t.on_boot_sec == 0 && t.on_active_sec == 0 && t.on_unit_active_sec == 0 {
+        return Err("Timer has no configured trigger interval");
+    }
+
+    // Use TFD_NONBLOCK | TFD_CLOEXEC so the fd integrates cleanly with epoll/poll
+    // and is not leaked into forked child services.
+    let fd = unsafe {
+        libc::timerfd_create(
+            libc::CLOCK_BOOTTIME,
+            libc::TFD_NONBLOCK | libc::TFD_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err("timerfd_create() failed");
+    }
+
+    let mut spec: libc::itimerspec = unsafe { core::mem::zeroed() };
+    let mut flags: libc::c_int = 0;
+
+    if t.on_boot_sec > 0 {
+        // Absolute time on CLOCK_BOOTTIME (0 = boot).
+        // If boot already passed on_boot_sec, timerfd fires immediately on poll.
+        flags = libc::TFD_TIMER_ABSTIME;
+        spec.it_value.tv_sec = t.on_boot_sec as libc::time_t;
+    } else if t.on_active_sec > 0 {
+        // Relative to now (when this timer unit became active).
+        spec.it_value.tv_sec = t.on_active_sec as libc::time_t;
+    } else {
+        // Initial arm for on_unit_active_sec; re-arm whenever target unit activates.
+        spec.it_value.tv_sec = t.on_unit_active_sec as libc::time_t;
+    }
+
+    // Repeat interval after initial expiration if OnUnitActiveSec= is set.
+    if t.on_unit_active_sec > 0 {
+        spec.it_interval.tv_sec = t.on_unit_active_sec as libc::time_t;
+    }
+
+    let res = unsafe { libc::timerfd_settime(fd, flags, &spec, core::ptr::null_mut()) };
+    if res < 0 {
+        unsafe { libc::close(fd); }
+        return Err("timerfd_settime() failed");
+    }
 
     Ok(0)
 }
