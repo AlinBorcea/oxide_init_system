@@ -1,3 +1,5 @@
+use core::num::NonZeroU16;
+
 use libc::{size_t, c_void};
 
 use crate::{pager::Handle, pager::SlicePager};
@@ -152,7 +154,7 @@ impl SlicePager for MultiPager {
             unsafe { self.positions.add(self.position_length as usize).write(position) };
             self.position_length += 1;
 
-            return Some(Handle::new(self.position_length-1));
+            return Some(Handle::new(NonZeroU16::new(self.position_length).unwrap()));
         }
 
         if self.page_capacity < 255 {
@@ -163,7 +165,7 @@ impl SlicePager for MultiPager {
     }
 
     fn find(&self, handle: &Handle) -> &[Handle] {
-        let position_raw = unsafe { self.positions.add(handle.value() as usize) };
+        let position_raw = unsafe { self.positions.add((handle.value().get()-1) as usize) };
         let position = unsafe { *position_raw };
         let page_ptr = unsafe { self.pages.add(position.page as usize) }; 
         let page_optional = unsafe { &*page_ptr };

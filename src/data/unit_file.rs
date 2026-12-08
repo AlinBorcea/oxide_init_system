@@ -1,3 +1,5 @@
+use core::num::NonZeroU16;
+
 use crate::pager::Handle;
 
 ///Flags
@@ -235,7 +237,7 @@ pub fn default_service_unit() -> Unit {
         install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Service(ServiceSection {
-            exec_start_handle: Handle::new(0),
+            exec_start_handle: Handle::new(NonZeroU16::new(1).unwrap()),
             working_dir_handle: None,
             service_type: ServiceType::Simple,
             restart_policy: RestartPolicy::No,
@@ -304,8 +306,8 @@ pub fn default_mount_unit() -> Unit {
         install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Mount(MountSection {
-            what_handle: Handle::new(0),
-            where_handle: Handle::new(0),
+            what_handle: Handle::new(NonZeroU16::new(1).unwrap()),
+            where_handle: Handle::new(NonZeroU16::new(1).unwrap()),
             fstype_handle: None,
             options_handle: None,
             mount_flags: 0,
@@ -320,7 +322,7 @@ pub fn default_automount_unit() -> Unit {
         install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Automount(AutomountSection {
-            where_handle: Handle::new(0),
+            where_handle: Handle::new(NonZeroU16::new(1).unwrap()),
             unit_handle: None,
             timeout_idle_sec: 0,
             flags: 0,
@@ -334,7 +336,7 @@ pub fn default_swap_unit() -> Unit {
         install_section: InstallSection { wanted_by_handle: None },
         unit_section: default_unit_section(),
         kind: UnitKind::Swap(SwapSection {
-            what_handle: Handle::new(0),
+            what_handle: Handle::new(NonZeroU16::new(1).unwrap()),
             priority: 0,
             flags: 0,
         }),

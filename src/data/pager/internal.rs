@@ -1,4 +1,4 @@
-use core::ffi::{CStr};
+use core::{ffi::CStr, num::NonZeroU16};
 use libc::{size_t, c_void};
 
 use crate::data::pager::pager::Handle;
@@ -105,7 +105,7 @@ pub(super) fn lookup_str(pd: &PagerData, str: &CStr) -> Option<Handle> {
         let stored_str = page_find(&page, &position.position_on_page);
 
         if unsafe { libc::strcmp(stored_str.as_ptr(), str.as_ptr()) } == 0  {
-            return Some(Handle::new(index));
+            return Some(Handle::new(NonZeroU16::new(index+1).unwrap()));
         }
     }
     None
@@ -164,7 +164,7 @@ pub(super) fn append(pd: &mut PagerData, str: &CStr) -> Option<Handle> {
         unsafe { pd.positions.add(pd.position_length as usize).write(position) };
         pd.position_length += 1;
 
-        return Some(Handle::new(pd.position_length-1));
+        return Some(Handle::new(NonZeroU16::new(pd.position_length).unwrap()));
     }
 
     if pd.page_capacity < 255 {
@@ -175,7 +175,7 @@ pub(super) fn append(pd: &mut PagerData, str: &CStr) -> Option<Handle> {
 }
 
 pub(super) fn find<'a>(pd: &'a PagerData, handle: &Handle) -> &'a CStr {
-    let position_raw = unsafe { pd.positions.add(handle.value() as usize) };
+    let position_raw = unsafe { pd.positions.add((handle.value().get()-1) as usize) };
     let position = unsafe { *position_raw };
     let page_ptr = unsafe { pd.pages.add(position.page as usize) }; 
     let page_optional = unsafe { &*page_ptr };

@@ -1,3 +1,5 @@
+use core::num::NonZeroU16;
+
 use crate::data::unit_file::*;
 use crate::multi_pager::MultiPager;
 use crate::pager_set::PagerSet;
@@ -49,7 +51,7 @@ fn parse_and_apply_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut
             return;
     };
 
-    let mut handles = [Handle::new(0); 32]; // Max 32 items per line buffer
+    let mut handles = [Handle::new(NonZeroU16::new(1).unwrap()); 32]; // Max 32 items per line buffer
 
     match (key, &mut unit.kind) {
         // <--- Any branches --->

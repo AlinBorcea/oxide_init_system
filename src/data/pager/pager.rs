@@ -1,4 +1,4 @@
-use core::ffi::CStr;
+use core::{ffi::CStr, num::NonZeroU16};
 
 pub trait Pager {
     fn append(&mut self, str: &CStr) -> Option<Handle>;
@@ -11,14 +11,14 @@ pub trait SlicePager {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Handle(u16);
+pub struct Handle(NonZeroU16);
 
 impl Handle {
-    pub(crate) fn new(val: u16) -> Self {
+    pub(crate) fn new(val: NonZeroU16) -> Self {
         Handle(val)
     }
 
-    pub(crate) fn value(&self) -> u16 {
+    pub(crate) fn value(&self) -> NonZeroU16 {
         self.0
     }
 }
