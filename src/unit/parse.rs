@@ -49,11 +49,12 @@ fn parse_and_apply_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut
             return;
     };
 
+    let mut handles = [Handle::new(0); 32]; // Max 32 items per line buffer
+
     match (key, &mut unit.kind) {
         // <--- Any branches --->
 
         (b"After" | b"Before" | b"Wants" | b"Requires" | b"WantedBy", _) => {
-            let mut handles = [Handle::new(0); 32]; // Max 32 items per line buffer
             let count = parse_multi_value_line(value, pager_set, &mut handles);
 
             // If we successfully parsed handles, store them in the multi_pager
@@ -159,6 +160,23 @@ fn parse_and_apply_line<P: Pager, S: SlicePager>(line: &[u8], value_buffer: &mut
 
         (b"NetworkNamespacePath", UnitKind::Service(s)) => {
             s.network_ns_path_handle = pager.append(value_cstr);
+        }
+
+        (b"BindPaths" | b"BindReadOnlyPaths" | b"ReadWritePaths" | b"ReadOnlyPaths" | b"InaccessiblePaths", UnitKind::Service(s)) => {
+            let count = parse_multi_value_line(value, pager, &mut handles);
+
+            if count > 0 {
+                if let Some(multi_handle) = multi_pager.append(&handles) {
+                    match key {
+                        b"BindPaths" => s.bind_paths_handle = Some(multi_handle),
+                        b"BindReadOnlyPaths" => s.bind_ro_paths_handle = Some(multi_handle),
+                        b"ReadWritePaths" => s.rw_paths_handle = Some(multi_handle),
+                        b"ReadOnlyPaths" => s.ro_paths_handle = Some(multi_handle),
+                        b"InaccessiblePaths" => s.inaccessible_paths_handle = Some(multi_handle),
+                        _ => {}
+                    }
+                }
+            }
         }
 
         // <--- Socket branches --->
