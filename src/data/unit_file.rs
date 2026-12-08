@@ -30,10 +30,10 @@ pub const FLAG_PRIVATE_IPC: u16              = 1 << 7;  // PrivateIPC=
 pub const FLAG_PRIVATE_USERS: u16            = 1 << 8;  // PrivateUsers=
 pub const FLAG_PRIVATE_DEVICES: u16          = 1 << 9;  // PrivateDevices=
 pub const FLAG_PRIVATE_MOUNTS: u16           = 1 << 10; // PrivateMounts=
-pub const FLAG_PROTECT_KERNEL_TUNABLES: u16  = 1 << 11; // ProtectKernelTunables=
-pub const FLAG_PROTECT_KERNEL_MODULES: u16   = 1 << 12; // ProtectKernelModules=
-pub const FLAG_PROTECT_KERNEL_LOGS: u16      = 1 << 13; // ProtectKernelLogs=
-pub const FLAG_PROTECT_CONTROL_GROUPS: u16   = 1 << 14; // ProtectControlGroups=
+pub const _FLAG_PROTECT_KERNEL_TUNABLES: u16  = 1 << 11; // ProtectKernelTunables=
+pub const _FLAG_PROTECT_KERNEL_MODULES: u16   = 1 << 12; // ProtectKernelModules=
+pub const _FLAG_PROTECT_KERNEL_LOGS: u16      = 1 << 13; // ProtectKernelLogs=
+pub const _FLAG_PROTECT_CONTROL_GROUPS: u16   = 1 << 14; // ProtectControlGroups=
 pub const FLAG_PROTECT_HOSTNAME: u16         = 1 << 15; // ProtectHostname=
 
 ///Socket
