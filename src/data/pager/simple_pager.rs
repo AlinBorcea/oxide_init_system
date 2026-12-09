@@ -1,6 +1,6 @@
 use core::ffi::CStr;
 
-use crate::{Pager, pager::Handle};
+use crate::data::pager::pager::{Pager, Handle};
 use crate::data::pager::internal;
 
 pub struct SimplePager {

@@ -2,7 +2,7 @@ use core::num::NonZeroU16;
 
 use libc::{size_t, c_void};
 
-use crate::{pager::Handle, pager::SlicePager};
+use crate::data::pager::pager::{Handle, SlicePager};
 
 pub struct MultiPager {
     pages: *mut Option<PageHandles>,

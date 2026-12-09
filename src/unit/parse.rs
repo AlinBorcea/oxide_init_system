@@ -1,9 +1,8 @@
 use core::num::NonZeroU16;
 
 use crate::data::unit_file::*;
-use crate::multi_pager::MultiPager;
-use crate::pager_set::PagerSet;
-use crate::pager::{Pager, SlicePager, Handle};
+use crate::data::pager::{multi_pager::MultiPager, pager_set::PagerSet};
+use crate::data::pager::pager::{Pager, SlicePager, Handle};
 
 pub struct ParseUnitFrame<'a> {
     pub read_buffer: &'a mut [u8],
