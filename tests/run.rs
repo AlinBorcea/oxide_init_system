@@ -1,6 +1,6 @@
 use std::ffi::CStr;
 
-use oxide::data::pager::{pager::{Pager, SlicePager}, pager_set::PagerSet, simple_pager::SimplePager, multi_pager::MultiPager};
+use oxide::data::pager::{pager::{Pager}, pager_set::PagerSet, simple_pager::SimplePager, multi_pager::MultiPager};
 use oxide::data::unit_file::*;
 use oxide::unit::{parse, run};
 
@@ -21,9 +21,13 @@ fn run_script() {
     let pager_set_opt = PagerSet::new(1, 1024, 128, 20, 5, 1);
     let mut pager_set = pager_set_opt.unwrap();
 
-    let unit_simple = create_unit(path_simple, &mut pager, &mut multi_pager, &mut pager_set);
-    let unit_oneshot = create_unit(path_oneshot, &mut pager, &mut multi_pager, &mut pager_set);
-    let unit_forking = create_unit(path_forking, &mut pager, &mut multi_pager, &mut pager_set);
+    let mut unit_simple = default_service_unit();
+    let mut unit_oneshot = default_service_unit();
+    let mut unit_forking= default_service_unit();
+
+    create_unit(&mut unit_simple, path_simple, &mut pager, &mut multi_pager, &mut pager_set);
+    create_unit(&mut unit_oneshot, path_oneshot, &mut pager, &mut multi_pager, &mut pager_set);
+    create_unit(&mut unit_forking, path_forking, &mut pager, &mut multi_pager, &mut pager_set);
 
     let UnitKind::Service(s) = &unit_simple.kind else {
         assert!(true == false, "Impossible type of kind found");
@@ -52,13 +56,12 @@ fn run_script() {
     //unsafe { libc::sleep(5); }
 }
 
-fn create_unit(path: &CStr, pager: &mut SimplePager, multi_pager: &mut MultiPager, pager_set: &mut PagerSet) -> Unit {
+fn create_unit(unit: &mut Unit, path: &CStr, pager: &mut SimplePager, multi_pager: &mut MultiPager, pager_set: &mut PagerSet) {
     let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDONLY) };
     if fd < 0 {
         assert!(true == false, "Failed opening the file");
     }
 
-    let mut unit = default_service_unit();
     match pager_set.append(path) {
         Some(handle) => unit.id = Some(handle),
         None => { 
@@ -72,7 +75,7 @@ fn create_unit(path: &CStr, pager: &mut SimplePager, multi_pager: &mut MultiPage
     let mut read_unit_frame = parse::ParseUnitFrame {
         read_buffer: &mut buffer,
         value_buffer: &mut value_buffer,
-        unit: &mut unit,
+        unit: unit,
         bytes_read: 0,
         read_offset: 0,
     };
@@ -92,5 +95,118 @@ fn create_unit(path: &CStr, pager: &mut SimplePager, multi_pager: &mut MultiPage
     }
 
     unsafe { libc::close(fd); }
-    unit
+}
+
+#[test]
+fn test_run_socket_stream() {
+    let path = c"/home/alin/test-init/run/stream.socket";
+    let mut pager = SimplePager::new(1, 1024, 512, 20, 5, 1).unwrap();
+    let mut multi_pager = MultiPager::new(1, 20, 100, 10, 5, 1).unwrap();
+    let mut pager_set = PagerSet::new(1, 1024, 128, 20, 5, 1).unwrap();
+
+    let mut unit = default_socket_unit();
+    create_unit(&mut unit, path, &mut pager, &mut multi_pager, &mut pager_set);
+
+    let fd = run::run_socket(&unit, &pager).expect("run_socket should bind stream socket");
+    assert!(fd >= 0);
+
+    unsafe {
+        libc::close(fd);
+        libc::unlink(c"/home/alin/test-init/run/stream.sock".as_ptr());
+    }
+}
+
+#[test]
+fn test_run_socket_dgram() {
+    let path = c"/home/alin/test-init/run/dgram.socket";
+    let mut pager = SimplePager::new(1, 1024, 512, 20, 5, 1).unwrap();
+    let mut multi_pager = MultiPager::new(1, 20, 100, 10, 5, 1).unwrap();
+    let mut pager_set = PagerSet::new(1, 1024, 128, 20, 5, 1).unwrap();
+
+    let mut unit = default_socket_unit();
+    create_unit(&mut unit, path, &mut pager, &mut multi_pager, &mut pager_set);
+
+    let fd = run::run_socket(&unit, &pager).expect("run_socket should bind stream socket");
+    assert!(fd >= 0);
+
+    unsafe {
+        libc::close(fd);
+        libc::unlink(c"/home/alin/test-init/run/dgram.sock".as_ptr());
+    }
+}
+
+#[test]
+fn test_run_socket_fifo() {
+    let path = c"/home/alin/test-init/run/fifo.socket";
+    let mut pager = SimplePager::new(1, 1024, 512, 20, 5, 1).unwrap();
+    let mut multi_pager = MultiPager::new(1, 20, 100, 10, 5, 1).unwrap();
+    let mut pager_set = PagerSet::new(1, 1024, 128, 20, 5, 1).unwrap();
+
+    let mut unit = default_socket_unit();
+    create_unit(&mut unit, path, &mut pager, &mut multi_pager, &mut pager_set);
+
+    let fd = run::run_socket(&unit, &pager).expect("run_socket should bind stream socket");
+    assert!(fd >= 0);
+
+    unsafe {
+        libc::close(fd);
+        libc::unlink(c"/home/alin/test-init/run/fifo.sock".as_ptr());
+    }
+}
+
+#[test]
+fn test_run_timer_zero_interval_fails() {
+    let path = c"/home/alin/test-init/run/zero.timer";
+    let mut pager = SimplePager::new(1, 1024, 512, 20, 5, 1).unwrap();
+    let mut multi_pager = MultiPager::new(1, 20, 100, 10, 5, 1).unwrap();
+    let mut pager_set = PagerSet::new(1, 1024, 128, 20, 5, 1).unwrap();
+
+    let mut unit = default_timer_unit();
+    create_unit(&mut unit, path, &mut pager, &mut multi_pager, &mut pager_set);
+    let res = run::run_timer(&unit);
+    assert_eq!(res, Err("Timer has no configured trigger interval"));
+}
+
+#[test]
+fn test_run_timer_armed() {
+    let path = c"/home/alin/test-init/run/active.timer";
+    let mut pager = SimplePager::new(1, 1024, 512, 20, 5, 1).unwrap();
+    let mut multi_pager = MultiPager::new(1, 20, 100, 10, 5, 1).unwrap();
+    let mut pager_set = PagerSet::new(1, 1024, 128, 20, 5, 1).unwrap();
+
+    let mut unit = default_timer_unit();
+    create_unit(&mut unit, path, &mut pager, &mut multi_pager, &mut pager_set);
+    let code = run::run_timer(&unit).expect("run_timer should arm timerfd");
+    assert_eq!(code, 0);
+}
+
+#[test]
+fn test_run_mount_invalid_target_fails() {
+    let path = c"/home/alin/test-init/run/mnt1.mount";
+    let mut pager = SimplePager::new(1, 1024, 512, 20, 5, 1).unwrap();
+    let mut multi_pager = MultiPager::new(1, 20, 100, 10, 5, 1).unwrap();
+    let mut pager_set = PagerSet::new(1, 1024, 128, 20, 5, 1).unwrap();
+
+    let mut unit = default_mount_unit();
+    create_unit(&mut unit, path, &mut pager, &mut multi_pager, &mut pager_set);
+    let res = run::run_mount(&unit, &pager);
+    assert!(res.is_err());
+}
+
+#[test]
+fn test_run_mount_bind() {
+    let path = c"/home/alin/test-init/run/mnt.mount";
+    let mut pager = SimplePager::new(1, 1024, 512, 20, 5, 1).unwrap();
+    let mut multi_pager = MultiPager::new(1, 20, 100, 10, 5, 1).unwrap();
+    let mut pager_set = PagerSet::new(1, 1024, 128, 20, 5, 1).unwrap();
+
+    let mut unit = default_mount_unit();
+    create_unit(&mut unit, path, &mut pager, &mut multi_pager, &mut pager_set);
+    let code = run::run_mount(&unit, &pager).expect("run_mount should succeed");
+    assert_eq!(code, 0);
+
+    // Clean up mount after test so /home/alin/test-init/run/mnt-dst can be removed
+    unsafe {
+        libc::umount2(c"/home/alin/test-init/run/mnt-dst".as_ptr(), 0);
+    }
 }
