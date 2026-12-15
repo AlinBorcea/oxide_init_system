@@ -15,6 +15,7 @@ use libc::{c_int};
 #[link(name = "c")]
 unsafe extern "C" {}
 
+#[cfg(not(test))]
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
 

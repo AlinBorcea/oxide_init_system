@@ -31,6 +31,7 @@ use crate::data::unit_file;
 #[link(name = "c")]
 unsafe extern "C" {}
 
+#[cfg(not(test))]
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
 
@@ -82,7 +83,7 @@ fn panic(info: &PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *const *const u8) -> c_int {
-    // /usr/lib/oxide/system
+    // /usr/lib/oxide/system  
     let lib_path = c"/home/alin/test-init/unit/t3/system/";
     let lib_path_array = b"/home/alin/test-init/unit/t3/system/";
     
@@ -271,15 +272,15 @@ fn apply_units(unit_frame: &UnitFrame) -> c_int {
             };
 
             match &mut zero_unit.kind {
-                UnitKind::Service(_s) => {
-                    //let path = pager.find(&s.exec_start_handle);
-                    //_ = run::run_unit(zero_unit, &path);
+                UnitKind::Service(s) => {
+                    let path = unit_frame.pager.find(&s.exec_start_handle);
+                    _ = run::run_service(zero_unit, &path, &unit_frame.pager, &unit_frame.multi_pager);
                 }
                 UnitKind::Target(_t) => {
                     _ = run::run_target(zero_unit);
                 }
                 UnitKind::Socket(_s) => {
-                    _ = run::run_socket(zero_unit);
+                    _ = run::run_socket(zero_unit, &unit_frame.pager);
                 }
                 UnitKind::Timer(_t) => {
                     _ = run::run_timer(zero_unit);
