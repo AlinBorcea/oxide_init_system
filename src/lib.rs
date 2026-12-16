@@ -7,6 +7,7 @@ pub mod data {
         pub mod pager_set;
     }
 
+    pub mod cli_arg;
     pub mod unit_file;
 }
 
