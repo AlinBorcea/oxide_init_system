@@ -6,15 +6,24 @@ use libc::{c_void, c_char};
 use crate::data::unit_file::*;
 use crate::data::pager::pager::{Pager, SlicePager};
 use crate::unit::namespace;
+use crate::data::cli_arg;
 
 pub fn run_service<P: Pager, M: SlicePager>(unit: &Unit, path: &CStr, pager: &P, multi_pager: &M) -> Result<i32, &'static str> {
-    let arg0 = path.as_ptr() as *const c_char;
-    let argv: [*const c_char; 2] = [arg0, core::ptr::null()];
-    let envp: [*const c_char; 1] = [core::ptr::null()];
-
     let UnitKind::Service(s) = &unit.kind else {
         return Err("Only Services Allowed");
     };
+
+    let mut argv = [core::ptr::null();20];
+    let envp: [*const c_char; 1] = [core::ptr::null()];
+
+    let mut bytes = [0u8;512];
+    let src = path.to_bytes_with_nul();
+    if src.len() > bytes.len() {
+        return Err("Service path exceeds 512-byte buffer");
+    }
+    
+    bytes[..src.len()].copy_from_slice(src);
+    cli_arg::cstr_to_argv(&mut bytes, &mut argv)?;
 
     match s.service_type {
         ServiceType::Simple => {
